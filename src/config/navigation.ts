@@ -2,6 +2,7 @@ import type { ComponentType } from 'react'
 import type { UserRole } from './modules'
 import {
   LayoutDashboard,
+  Network,
   UserCheck,
   Users,
   Calendar,
@@ -74,6 +75,8 @@ export const CASH_ALLOWED_ROLES: readonly UserRole[] = [
   'cfo',
   'managing_director',
 ]
+
+export const ORGANISATION_ROLES: readonly UserRole[] = ['hr_admin', 'managing_director', 'cfo']
 
 export const NAV_SECTIONS: NavSection[] = [
   'Home',
@@ -185,6 +188,15 @@ export const NAV_ITEMS: NavItem[] = [
   },
 
   // ─── People ───────────────────────────────────────────────────────────────
+  {
+    key: 'organisation',
+    label: 'Organisation Structure',
+    path: '/people/organisation',
+    icon: Network,
+    section: 'People',
+    permission: 'organisation.read',
+    allowedRoles: ORGANISATION_ROLES,
+  },
   {
     key: 'manage-announcements',
     label: 'Manage Announcements',

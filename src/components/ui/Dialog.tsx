@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 export interface DialogProps {
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  onCloseAutoFocus?: (event: Event) => void
   hasUnsavedChanges?: boolean
   title?: React.ReactNode
   description?: React.ReactNode
@@ -22,6 +23,7 @@ export const DialogClose = RadixDialog.Close
 export function Dialog({
   open,
   onOpenChange,
+  onCloseAutoFocus,
   hasUnsavedChanges = false,
   title,
   description,
@@ -60,6 +62,7 @@ export function Dialog({
         {/* Flex centering wrapper avoids persistent CSS transforms that offset fixed child popovers */}
         <div className="fixed inset-0 z-sheet flex items-center justify-center p-3 sm:p-4 pointer-events-none">
           <RadixDialog.Content
+            onCloseAutoFocus={onCloseAutoFocus}
             onEscapeKeyDown={(event) => {
               if (!hasUnsavedChanges) return
               event.preventDefault()

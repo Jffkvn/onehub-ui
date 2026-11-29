@@ -40,6 +40,10 @@ vi.mock('@/modules/performance/PerformancePage', () => ({
   default: ({ manage }: { manage?: boolean }) => <HREntryPoint title={manage ? 'Performance Reviews' : 'My Performance'} />,
 }))
 
+vi.mock('@/modules/hr/organisation/OrganisationStructurePage', () => ({
+  default: () => <HREntryPoint title="Organisation Structure" />,
+}))
+
 vi.mock('@/modules/reports/ReportsPage', () => ({
   default: () => <HREntryPoint title="HR Reports" />,
 }))
@@ -344,6 +348,20 @@ function renderRouter(
 describe('AppRouter RBAC & Navigation (DEF-01 / DEF-09 / SPA Nav)', () => {
   beforeEach(() => {
     mockUseAuth.mockReset()
+  })
+
+  it('requires a pilot role and the organisation read grant on the direct link', async () => {
+    const path = '/people/organisation'
+    const executive = renderRouter(path, ['cfo'], ['organisation.read'])
+    expect(await screen.findByRole('heading', { name: 'Organisation Structure' })).toBeInTheDocument()
+    executive.unmount()
+
+    const hr = renderRouter(path, ['hr_admin'], ['employees.read'])
+    expect(await screen.findByRole('heading', { name: /Permission Denied/i })).toBeInTheDocument()
+    hr.unmount()
+
+    renderRouter(path, ['project_manager'], ['organisation.read'])
+    expect(await screen.findByRole('heading', { name: /Permission Denied/i })).toBeInTheDocument()
   })
 
   it('opens a stock request notification for warehouse staff and denies unrelated employees', async () => {

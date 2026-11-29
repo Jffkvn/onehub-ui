@@ -6,7 +6,7 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { RequireAuth } from '@/modules/auth/RequireAuth'
 import { RequirePermission } from '@/modules/auth/RequirePermission'
 import { useAuth } from '@/modules/auth/AuthProvider'
-import { CASH_ALLOWED_ROLES, isItemPermitted, isMonitorOnlyAccount, NAV_ITEMS } from '@/config/navigation'
+import { CASH_ALLOWED_ROLES, isItemPermitted, isMonitorOnlyAccount, NAV_ITEMS, ORGANISATION_ROLES } from '@/config/navigation'
 import { MOCK_ROLE_PERMISSIONS } from '@/components/patterns/DevRoleSwitcher'
 
 // Lazy-loaded Auth & System pages
@@ -21,6 +21,7 @@ const PerformancePage = lazy(() => import('@/modules/performance/PerformancePage
 const TrainingPage = lazy(() => import('@/modules/training/TrainingPage'))
 const StaffAdvancesPage = lazy(() => import('@/modules/staff-advances/StaffAdvancesPage'))
 const MyPayslipsPage = lazy(() => import('@/modules/portal/pages/MyPayslipsPage'))
+const OrganisationStructurePage = lazy(() => import('@/modules/hr/organisation/OrganisationStructurePage'))
 const EmployeeImportPage = lazy(() => import('@/modules/hr/pages/EmployeeImportPage'))
 const InsurancePage = lazy(() => import('@/modules/insurance/InsurancePage'))
 const ReimbursementsPage = lazy(() => import('@/modules/reimbursements/ReimbursementsPage'))
@@ -264,6 +265,9 @@ function ProtectedShellLayout() {
           </Route>
 
           {/* People */}
+          <Route element={<RequirePermission permission="organisation.read" allowedRoles={ORGANISATION_ROLES} />}>
+            <Route path="/people/organisation" element={<OrganisationStructurePage />} />
+          </Route>
           <Route element={<RequirePermission permission="announcements.manage" disallowMonitorOnly />}>
             <Route path="/people/announcements" element={<AnnouncementsPage manage />} />
           </Route>

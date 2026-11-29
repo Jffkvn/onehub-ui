@@ -44,6 +44,7 @@ const validPermissions = [
     'service_alerts.ack',
     'service_alerts.resolve',
     'router_float.read',
+    'organisation.read',
   ]),
 ]
 
@@ -88,6 +89,17 @@ describe('Navigation Config & Permissions Gating', () => {
       '/my/performance',
       '/my/training',
     ])
+  })
+
+  it('limits Organisation Structure to the three pilot roles with its own grant', () => {
+    const visible = (roles: Parameters<typeof getPermittedNav>[1], permissions: string[]) =>
+      getPermittedNav(permissions, roles).some((section) => section.items.some((item) => item.path === '/people/organisation'))
+    for (const role of ['hr_admin', 'managing_director', 'cfo'] as const) {
+      expect(visible([role], ['organisation.read'])).toBe(true)
+      expect(visible([role], ['employees.read'])).toBe(false)
+    }
+    expect(visible(['employee'], ['organisation.read'])).toBe(false)
+    expect(visible(['project_manager'], ['organisation.read'])).toBe(false)
   })
 
   it('gates announcement reading and management independently', () => {
