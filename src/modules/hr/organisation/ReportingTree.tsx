@@ -8,8 +8,8 @@ import './ReportingTree.css'
 
 type SelectPerson = (id: string, button: HTMLButtonElement) => void
 
-function getReportingLines(employees: OrganisationPerson[]) {
-  const people = [...employees].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+function getReportingLines(employees: OrganisationPerson[], compact: boolean) {
+  const people = compact ? employees : [...employees].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
   const byId = new Map(people.map((person) => [person.id, person]))
   const reports = new Map<string, OrganisationPerson[]>()
   const needsReview: OrganisationPerson[] = []
@@ -55,18 +55,26 @@ interface BranchProps {
   onSelect: SelectPerson
 }
 
-function ChartBranch({ person, reports, visible, expanded, onSelect, onToggle }: BranchProps & { onToggle: SelectPerson }) {
+function ChartBranch({ person, reports, visible, expanded, onSelect, onToggle, compact }: BranchProps & {
+  onToggle: SelectPerson
+  compact: boolean
+}) {
   const reportsId = useId()
   const children = (reports.get(person.id) ?? []).filter((child) => !visible || visible.has(child.id))
   const canToggle = children.length > 0 && !visible
   const open = children.length > 0 && (Boolean(visible) || expanded.has(person.id))
+  const hasReports = reports.has(person.id)
+  const stacked = compact && children.length > 1 && children.every((child) => !reports.has(child.id))
+  const compactMember = compact && !hasReports && !person.is_top_level
+  const workArea = compact && hasReports &&
+    (person.department === 'Tower Construction' || person.department === 'Fixed Internet Service') ? person.department : null
   const label = personLabel(person)
   const initials = person.name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join('').toUpperCase()
 
   return (
     <li className="organisation-chart-branch">
       <div className={cn(
-        'relative rounded-xl border border-line bg-surface shadow-sm',
+        'relative z-10 rounded-xl border border-line bg-surface shadow-sm',
         person.is_top_level && 'border-emerald-600/40 bg-emerald-tint',
       )}>
         <button
@@ -76,16 +84,24 @@ function ChartBranch({ person, reports, visible, expanded, onSelect, onToggle }:
           aria-expanded={canToggle ? open : undefined}
           aria-controls={canToggle && open ? reportsId : undefined}
           onClick={(event) => (canToggle ? onToggle : onSelect)(person.id, event.currentTarget)}
-          className="flex h-28 w-48 flex-col justify-between rounded-xl px-3 py-2.5 text-left hover:bg-emerald/5 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-600"
+          className={cn(
+            'organisation-chart-person flex flex-col justify-between rounded-xl px-3 text-left hover:bg-emerald/5 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-600',
+            compact ? 'py-1.5' : 'py-2.5',
+            workArea && 'organisation-chart-work-lead',
+            compactMember && 'organisation-chart-member justify-center py-1',
+          )}
         >
           <span className="flex w-full items-start gap-2.5">
-            <span aria-hidden="true" className={cn(
-              'grid size-8 shrink-0 place-items-center rounded-full bg-emerald-tint text-xs font-semibold text-ink',
-              person.is_top_level && 'bg-emerald/20',
-            )}>{initials}</span>
+            {(!compact || person.is_top_level) && (
+              <span aria-hidden="true" className={cn(
+                'grid size-8 shrink-0 place-items-center rounded-full bg-emerald-tint text-xs font-semibold text-ink',
+                person.is_top_level && 'bg-emerald/20',
+              )}>{initials}</span>
+            )}
             <span className="min-w-0" title={label}>
-              <span className="line-clamp-2 break-words text-sm font-semibold leading-tight text-ink">{person.name}</span>
-              <span className="mt-0.5 line-clamp-2 break-words text-[13px] leading-tight text-soft">{person.title ?? 'Title to confirm'}</span>
+              {workArea && <span className="block text-[11px] font-medium leading-[14px] text-soft">{workArea}</span>}
+              <span className={cn('break-words text-sm font-semibold text-ink', compact ? 'line-clamp-1 leading-4' : 'line-clamp-2 leading-tight')}>{person.name}</span>
+              <span className={cn('mt-0.5 line-clamp-2 break-words text-soft', compact ? 'text-xs leading-[14px]' : 'text-[13px] leading-tight')}>{person.title ?? 'Title to confirm'}</span>
             </span>
           </span>
           {canToggle && (
@@ -101,16 +117,19 @@ function ChartBranch({ person, reports, visible, expanded, onSelect, onToggle }:
             aria-label={'View details for ' + label}
             title="View reporting details"
             onClick={(event) => onSelect(person.id, event.currentTarget)}
-            className="absolute bottom-1 right-1 grid size-9 place-items-center rounded-md text-soft hover:bg-emerald/10 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600"
+            className={cn(
+              'absolute right-1 grid size-9 place-items-center rounded-md text-soft hover:bg-emerald/10 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600',
+              compact ? 'bottom-0' : 'bottom-1',
+            )}
           >
             <Info size={16} aria-hidden />
           </button>
         )}
       </div>
       {open && (
-        <ul id={reportsId} className="organisation-chart-reports">
+        <ul id={reportsId} className={cn('organisation-chart-reports', stacked && 'organisation-chart-reports-stacked')}>
           {children.map((child) => (
-            <ChartBranch key={child.id} person={child} reports={reports} visible={visible} expanded={expanded} onSelect={onSelect} onToggle={onToggle} />
+            <ChartBranch key={child.id} person={child} reports={reports} visible={visible} expanded={expanded} onSelect={onSelect} onToggle={onToggle} compact={compact} />
           ))}
         </ul>
       )}
@@ -127,11 +146,12 @@ interface DiagramSize {
 
 const initialSize: DiagramSize = { width: 0, height: 0, viewportWidth: 0, viewportHeight: 0 }
 
-function ReportingDiagram({ roots, reports, visible, onSelect }: {
+function ReportingDiagram({ roots, reports, visible, onSelect, compact }: {
   roots: OrganisationPerson[]
   reports: BranchProps['reports']
   visible: BranchProps['visible']
   onSelect: SelectPerson
+  compact: boolean
 }) {
   const viewport = useRef<HTMLDivElement>(null)
   const drawing = useRef<HTMLUListElement>(null)
@@ -201,6 +221,7 @@ function ReportingDiagram({ roots, reports, visible, onSelect }: {
     if (viewport.current) {
       viewport.current.scrollLeft = 0
       viewport.current.scrollTop = 0
+      if (setting === 'fit') viewport.current.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     }
   }
 
@@ -210,6 +231,11 @@ function ReportingDiagram({ roots, reports, visible, onSelect }: {
   }
 
   function expandAll() {
+    if (compact && size.viewportWidth >= 640) {
+      setOpenBranches(new Set(reports.keys()))
+      resetViewport('fit')
+      return
+    }
     const firstExecutive = drawing.current?.querySelector<HTMLElement>('[data-chart-person]')
     if (firstExecutive) keepInPlace(firstExecutive, 0.5, 0.5)
     setZoomSetting(zoom)
@@ -257,9 +283,13 @@ function ReportingDiagram({ roots, reports, visible, onSelect }: {
           className="organisation-chart-stage"
           style={size.width ? { width: size.width * zoom, height: size.height * zoom } : undefined}
         >
-          <ul ref={drawing} className="organisation-chart-roots" style={{ transform: `scale(${zoom})` }}>
+          <ul ref={drawing} className={cn(
+            'organisation-chart-roots',
+            roots.length > 1 && 'organisation-chart-peers',
+            compact && 'organisation-chart-compact',
+          )} style={{ transform: `scale(${zoom})` }}>
             {roots.map((person) => (
-              <ChartBranch key={person.id} person={person} reports={reports} visible={visible} expanded={expanded} onSelect={onSelect} onToggle={toggle} />
+              <ChartBranch key={person.id} person={person} reports={reports} visible={visible} expanded={expanded} onSelect={onSelect} onToggle={toggle} compact={compact} />
             ))}
           </ul>
         </div>
@@ -313,14 +343,15 @@ function ReviewBranch({ person, reports, visible, onSelect }: Pick<BranchProps, 
   )
 }
 
-export function ReportingTree({ employees, canReview, onSelect }: {
+export function ReportingTree({ employees, canReview, onSelect, compact = false }: {
   employees: OrganisationPerson[]
   canReview: boolean
   onSelect: SelectPerson
+  compact?: boolean
 }) {
   const [search, setSearch] = useState('')
   const [department, setDepartment] = useState('')
-  const lines = useMemo(() => getReportingLines(employees), [employees])
+  const lines = useMemo(() => getReportingLines(employees, compact), [employees, compact])
   const visible = useMemo(() => visiblePaths(lines, search.trim().toLowerCase(), department), [lines, search, department])
   const roots = lines.executives.filter((person) => !visible || visible.has(person.id))
   const unassigned = canReview ? lines.needsReview.filter((person) => !visible || visible.has(person.id)) : []
@@ -340,7 +371,7 @@ export function ReportingTree({ employees, canReview, onSelect }: {
           </select>
         </label>
       </div>
-      {roots.length > 0 && <ReportingDiagram roots={roots} reports={lines.reports} visible={visible} onSelect={onSelect} />}
+      {roots.length > 0 && <ReportingDiagram roots={roots} reports={lines.reports} visible={visible} onSelect={onSelect} compact={compact} />}
       {unassigned.length > 0 && (
         <section aria-labelledby="needs-reporting-line-heading" className="space-y-2">
           <h2 id="needs-reporting-line-heading" className="font-display text-lg font-semibold text-ink">Needs a reporting line</h2>

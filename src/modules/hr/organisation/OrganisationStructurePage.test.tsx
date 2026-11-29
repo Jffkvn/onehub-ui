@@ -21,10 +21,40 @@ const sample: OrganisationPerson[] = [
   { id: id(6), name: 'Alex Nsubuga', title: 'Stock Clerk', department: 'Warehouse', manager_id: id(5), is_top_level: false, version: 1 },
 ]
 
+const demoIds = {
+  md: 'd9b4d591-e621-4ac1-9085-d3c5cdbc0f5f',
+  cfo: '0c6ba4ee-31e5-424f-9f6e-21465f6b6d69',
+  hr: '7f368d4d-f729-4533-bac5-f6838105486b',
+  projects: 'b01422bc-f67c-4f3f-a4ec-6d42908ec102',
+  warehouse: 'ea469a0b-31d8-4fdd-9973-a678bb660d3b',
+  office: 'e274d210-8bcd-4ac2-8b6e-f0756da53819',
+  tower: '553a8b85-d3c9-43a6-9476-7a928f6e74b3',
+  field: 'f3127b57-470d-46e6-b5f1-c34b96f8ed2e',
+}
+
+function demoPerson(personId: string, name: string, title: string, department: string, managerId: string | null): OrganisationPerson {
+  return { id: personId, name, title, department, manager_id: managerId, is_top_level: managerId === null, version: 1 }
+}
+
+const demoRoster = [
+  demoPerson(demoIds.md, 'John Juma', 'Managing Director', 'Executive', null),
+  demoPerson(demoIds.cfo, 'Amina Okello', 'Chief Finance Officer', 'Executive', null),
+  demoPerson(demoIds.hr, 'Faith Namusoke', 'Human Resource Manager', 'HR', demoIds.md),
+  demoPerson(demoIds.projects, 'Julie Moore', 'Project Manager', 'Projects', demoIds.md),
+  demoPerson(demoIds.warehouse, 'Diana Nansubuga', 'Warehouse Manager', 'Operations', demoIds.cfo),
+  demoPerson(demoIds.office, 'David Jines', 'Administrator', 'HR', demoIds.hr),
+  demoPerson(demoIds.tower, 'Moses Kato', 'Tower Project Coordinator', 'Tower Construction (Demo)', demoIds.projects),
+  demoPerson(demoIds.field, 'Sarah Nakato', 'Service Coordinator', 'Fibre Installations (Demo)', demoIds.projects),
+  ...Array.from({ length: 4 }, (_, i) => demoPerson(id(100 + i), 'Warehouse Staff ' + i, 'Warehouse Assistant', 'Warehouse Operations (Demo)', demoIds.warehouse)),
+  ...Array.from({ length: 4 }, (_, i) => demoPerson(id(200 + i), 'Tower Staff ' + i, 'Operations Assistant', 'Business Support (Demo)', demoIds.projects)),
+  ...Array.from({ length: 22 }, (_, i) => demoPerson(id(300 + i), 'Installation Staff ' + i, 'Fibre Installation Technician', 'Fibre Installations (Demo)', demoIds.field)),
+  ...Array.from({ length: 14 }, (_, i) => demoPerson(id(400 + i), 'Maintenance Staff ' + i, 'Fibre Maintenance Technician', 'Fibre Maintenance (Demo)', demoIds.field)),
+]
+
 const noTeams: OrganisationTeams = { tower: null, fixed_internet: null, can_view_project_cash: false }
 
-function mount({ canEdit = true, teams = noTeams, stale = false } = {}) {
-  let employees = sample.map((person) => ({ ...person }))
+function mount({ canEdit = true, teams = noTeams, stale = false, roster = sample } = {}) {
+  let employees = roster.map((person) => ({ ...person }))
   let changes: unknown[] = []
   rpc.mockImplementation((name: string, args: { p_employee_id: string; p_manager_id: string | null; p_reason: string }) => {
     const response = (data: unknown) => ({ abortSignal: () => Promise.resolve({ data, error: null }) })
@@ -79,6 +109,60 @@ describe('Organisation Structure', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Overview' }))
     expect(john).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('button', { name: /^Julie Moore, Project Manager/ })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('draws the two executives as peers when their branches are closed', async () => {
+    mount({ roster: [...sample, demoPerson(id(12), 'Merab Okello', 'Accountant', 'Finance', id(2))] })
+    const chart = await screen.findByRole('region', { name: 'Organisation chart' })
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
+    const md = within(chart).getByRole('button', { name: /^John Juma, Managing Director/ })
+    const cfo = within(chart).getByRole('button', { name: /^Amina Okello, Chief Finance Officer/ })
+    expect(md.closest('li')?.parentElement).toBe(cfo.closest('li')?.parentElement)
+    expect(md.closest('ul')).toHaveClass('organisation-chart-peers')
+    fireEvent.click(md)
+    expect(cfo).toHaveAttribute('aria-expanded', 'false')
+    expect(within(chart).getByRole('button', { name: /^Julie Moore, Project Manager/ })).toBeInTheDocument()
+  })
+
+  it('shows the lean demo staffing under the agreed leads and keeps the full directory available', async () => {
+    const client = mount({ roster: demoRoster })
+    expect(await screen.findByRole('button', { name: 'Demo chart' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+    const chart = screen.getByRole('region', { name: 'Organisation chart' })
+    const card = (name: RegExp) => within(chart).getByRole('button', { name })
+    const directReports = (manager: RegExp) => {
+      const managerCard = card(manager)
+      return document.getElementById(managerCard.getAttribute('aria-controls')!)!
+    }
+    const leads = [...directReports(/^Julia Moore, Head of Projects/).children].map((branch) =>
+      branch.querySelector('[data-chart-person]')?.getAttribute('aria-label')?.split(', ')[1])
+    expect(leads).toEqual([
+      'Tower Project Coordinator', 'Service Desk Coordinator', 'Service Technician Coordinator',
+    ])
+    expect(directReports(/^Moses Kato, Tower Project Coordinator/).children).toHaveLength(4)
+    expect(directReports(/^Sarah Nakato, Service Technician Coordinator/).children).toHaveLength(5)
+    expect(within(directReports(/^Sarah Nakato,/)).getAllByRole('button', { name: /, Fiber Field Technician,/ })).toHaveLength(5)
+    expect(directReports(/^(?!View details for )[^,]+, Service Desk Coordinator,/).children).toHaveLength(2)
+    expect(directReports(/^Diana Nansubuga, Warehouse Manager/).children).toHaveLength(1)
+    expect(within(chart).queryByRole('button', { name: /, (Operations Assistant|Fibre Installation Technician|Fibre Maintenance Technician),/ })).not.toBeInTheDocument()
+
+    fireEvent.click(card(/^View details for Julia Moore,/))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).queryByText('Change reporting line')).not.toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'All staff' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+    expect(screen.getAllByRole('button', { name: /, Warehouse Assistant,/ })).toHaveLength(4)
+    expect(screen.getAllByRole('button', { name: /, Operations Assistant,/ })).toHaveLength(4)
+
+    act(() => {
+      client.setQueryData(['organisation', 'org-viewer', 1, 'structure'], {
+        employees: demoRoster.map((person) => person.id === id(200) ? { ...person, manager_id: demoIds.tower } : person),
+        can_edit: true,
+      })
+    })
+    expect(screen.getByRole('button', { name: 'Demo chart' })).toBeInTheDocument()
   })
 
   it('expands reporting paths for a department search and keeps unresolved staff visible before filtering', async () => {
