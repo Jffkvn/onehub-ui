@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { closureStats, pendingEquipmentRequests, fallsOnDay, lateReturn, runningLow } from './workDashboardData'
+import { closureStats, pendingEquipmentRequests, fallsOnDay, lateReturn, previousWorkDate, runningLow } from './workDashboardData'
 
 describe('work dashboard counts', () => {
   it('uses provider receipt to confirmation and keeps missing deadlines out of on-time totals', () => {
@@ -33,5 +33,11 @@ describe('work dashboard counts', () => {
     expect(lateReturn('2026-11-24', '2026-11-25')).toBe(true)
     expect(runningLow({ balance: 3, reorder_level: 2 })).toBe(false)
     expect(runningLow({ balance: 2, reorder_level: 2 })).toBe(true)
+  })
+
+  it('skips Sundays when resolving the previous workday', () => {
+    expect(previousWorkDate('2026-11-24')).toBe('2026-11-23')
+    expect(previousWorkDate('2026-11-29')).toBe('2026-11-28')
+    expect(previousWorkDate('2026-11-30')).toBe('2026-11-28')
   })
 })

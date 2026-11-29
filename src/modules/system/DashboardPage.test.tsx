@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatServiceActivitySummary } from '@/modules/field-services/api/services'
@@ -13,9 +13,42 @@ const mockUseMyAssignedRequests = vi.fn()
 const mockUseServiceActivityWindow = vi.fn()
 const mockReadMyRouterFloat = vi.fn()
 const mockReadRouterFloatOverview = vi.fn()
+const mockPayrollList = vi.fn()
+const mockReimbursementsList = vi.fn()
+const mockReadCashAdvances = vi.fn()
+const mockStockRequestsList = vi.fn()
+const mockSupabaseFrom = vi.fn()
 
 vi.mock('@/modules/auth/AuthProvider', () => ({
   useAuth: () => mockUseAuth() as unknown,
+}))
+
+vi.mock('@/lib/supabase/client', () => ({
+  getSupabaseClient: () => ({
+    from: (...args: unknown[]) => mockSupabaseFrom(...args) as unknown,
+  }),
+}))
+
+vi.mock('@/modules/payroll/api/payroll', () => ({
+  payrollApi: {
+    list: (...args: unknown[]) => mockPayrollList(...args) as unknown,
+  },
+}))
+
+vi.mock('@/modules/reimbursements/api', () => ({
+  reimbursementsApi: {
+    listClaims: (...args: unknown[]) => mockReimbursementsList(...args) as unknown,
+  },
+}))
+
+vi.mock('@/modules/project-cash/projectCashApi', () => ({
+  readCashAdvances: (...args: unknown[]) => mockReadCashAdvances(...args) as unknown,
+}))
+
+vi.mock('@/modules/warehouse/requests/requestApi', () => ({
+  stockRequestsApi: () => ({
+    list: (...args: unknown[]) => mockStockRequestsList(...args) as unknown,
+  }),
 }))
 
 vi.mock('@/modules/notifications/api/notifications', () => ({
@@ -86,6 +119,52 @@ function renderDashboard() {
 describe('Fixed Internet Dashboards & Activity Summary', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockPayrollList.mockResolvedValue([])
+    mockReimbursementsList.mockResolvedValue({ linked: true, summary: null, items: [] })
+    mockReadCashAdvances.mockResolvedValue([])
+    mockStockRequestsList.mockResolvedValue([])
+    mockSupabaseFrom.mockImplementation(() => {
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        neq: () => chain,
+        in: () => chain,
+        lt: () => chain,
+        gte: () => chain,
+        lte: () => chain,
+        is: () => chain,
+        order: () => chain,
+        limit: () => chain,
+        range: () => chain,
+        abortSignal: () => Promise.resolve({ data: [], count: 0, error: null }),
+      }
+      return chain
+    })
+    mockUseServiceOverviewCounts.mockReturnValue({
+      isPending: false,
+      isError: false,
+      refetch: vi.fn(),
+      data: {
+        total_count: 0,
+        installation: { total: 0, active: 0, submitted: 0, follow_up_required: 0, work_completed: 0, open_urgent_tickets: 0, open_urgent_flags: 0 },
+        maintenance: { total: 0, active: 0, submitted: 0, follow_up_required: 0, work_completed: 0, open_urgent_tickets: 0, open_urgent_flags: 0 },
+        queues: {
+          intake_attention_count: 0,
+          draft_count: 0,
+          submitted_count: 0,
+          assigned_count: 0,
+          in_progress_count: 0,
+          follow_up_required_count: 0,
+          work_completed_count: 0,
+          coordinator_reviewed_count: 0,
+          reported_to_provider_count: 0,
+          provider_confirmed_count: 0,
+          cancelled_count: 0,
+          open_urgent_tickets: 0,
+          open_urgent_flags: 0,
+        },
+      },
+    })
     mockUseServiceMonitorSnapshot.mockReturnValue({ data: undefined, isError: false, refetch: vi.fn() })
     mockUseServiceRequests.mockReturnValue({
       data: { total_count: 0, limit: 10, offset: 0, rows: [] },
@@ -153,14 +232,68 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
     }
   })
 
-  it('puts permitted finance work first on the CFO dashboard', () => {
-    mockUseAuth.mockReturnValue(makeAuth('cfo', ['payroll.read', 'cash_advances.view_all']))
+  it('renders dedicated Finance today queues on the CFO dashboard and keeps empty cards un-tinted', async () => {
+    mockReadCashAdvances.mockResolvedValue([
+      {
+        id: '00000000-0000-4000-8000-000000000301',
+        project_id: '00000000-0000-4000-8000-000000000401',
+        user_id: '00000000-0000-4000-8000-000000000501',
+        entered_by: '00000000-0000-4000-8000-000000000501',
+        purpose: 'Site materials',
+        status: 'pending_approval',
+        requested_at: '2026-11-28T08:00:00Z',
+        amount_requested: 450000,
+        projects: { name: 'Nakawa Tower' },
+        profiles_user: { display_name: 'Moses Kato' },
+      },
+    ])
+    mockPayrollList.mockResolvedValue([
+      {
+        id: '00000000-0000-4000-8000-000000000601',
+        periodId: 'p1',
+        periodStart: '2026-11-01',
+        periodEnd: '2026-11-30',
+        periodLabel: 'November 2026',
+        runNumber: 1,
+        runType: 'regular',
+        sourceRunId: null,
+        status: 'draft',
+        reason: null,
+        totalGross: 2000000,
+        totalPaye: 200000,
+        totalNssfEmployee: 100000,
+        totalNssfEmployer: 200000,
+        totalWht: 0,
+        totalDeductions: 300000,
+        totalNet: 1700000,
+        approvedAt: null,
+        items: [],
+        payment: null,
+      },
+    ])
+
+    mockUseAuth.mockReturnValue(makeAuth('cfo', ['payroll.read', 'cash_advances.view_all', 'cash_advances.manage'], 'Amina Okello'))
     renderDashboard()
 
-    const actions = within(screen.getByRole('region', { name: 'Quick actions' }))
-    expect(actions.getAllByRole('link')[0]).toHaveAttribute('href', '/finance/payroll')
-    expect(actions.getByRole('link', { name: 'Project Cash' })).toHaveAttribute('href', '/ops/cash')
-    expect(actions.queryByRole('link', { name: 'Staff Advances' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Finance today' })).toBeInTheDocument()
+    const cashCard = await screen.findByRole('link', { name: /Project cash to review/i })
+    expect(cashCard).toHaveClass('bg-amber-tint')
+    expect(await screen.findByRole('link', { name: /Payroll runs open/i })).toBeInTheDocument()
+    expect(screen.queryByText('Reimbursements to settle')).not.toBeInTheDocument()
+    expect(screen.queryByText('Stock approvals')).not.toBeInTheDocument()
+    expect(await screen.findByText('Nakawa Tower')).toBeInTheDocument()
+    expect(await screen.findByText('November 2026 · Run #1')).toBeInTheDocument()
+  })
+
+  it('keeps zero-count CFO cards neutral without warning background', async () => {
+    mockUseAuth.mockReturnValue(makeAuth('cfo', ['payroll.read', 'cash_advances.view_all', 'reimbursements.read_all'], 'Amina Okello'))
+    renderDashboard()
+
+    const cashCard = await screen.findByRole('link', { name: /Project cash to review/i })
+    await waitFor(() => {
+      expect(cashCard).toHaveTextContent('0')
+    })
+    expect(cashCard).not.toHaveClass('bg-amber-tint')
   })
 
   it('renders Service Desk cards strictly matching intake queues without calling monitor snapshot', () => {
@@ -455,8 +588,121 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
     )
     expect(screen.getByText('4 / 5')).toBeInTheDocument()
     expect(screen.getByText(/Pending pickup: 1 · Faulty: 0/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'My field jobs today' })).toBeInTheDocument()
     expect(screen.getByText('SRV-2026-0025')).toBeInTheDocument()
     expect(screen.queryByText('SRV-2026-CONFIRMED')).not.toBeInTheDocument()
+  })
+
+  it('renders Projects today queues on the Project Manager dashboard', async () => {
+    mockSupabaseFrom.mockImplementation((table: string) => {
+      const makeChain = (result: { data: unknown; count: number; error: null }) => {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          neq: () => chain,
+          in: () => chain,
+          lt: () => chain,
+          gte: () => chain,
+          lte: () => chain,
+          is: () => chain,
+          order: () => chain,
+          limit: () => chain,
+          range: () => chain,
+          abortSignal: () => Promise.resolve(result),
+        }
+        return chain
+      }
+      if (table === 'daily_updates') {
+        return makeChain({
+          data: [
+            {
+              id: '00000000-0000-4000-8000-000000000701',
+              project_id: '00000000-0000-4000-8000-000000000801',
+              update_date: '2026-11-28',
+              summary: 'Foundation curing completed',
+              projects: { name: 'Nakawa Tower' },
+            },
+          ],
+          count: 1,
+          error: null,
+        })
+      }
+      if (table === 'project_assignments') {
+        return makeChain({
+          data: [
+            {
+              project_id: '00000000-0000-4000-8000-000000000801',
+              role_on_project: 'pm',
+              projects: {
+                name: 'Nakawa Tower',
+                status: 'active',
+                expected_end_date: '2026-12-10',
+                health_status: 'on_track',
+              },
+            },
+          ],
+          count: 1,
+          error: null,
+        })
+      }
+      return makeChain({ data: [], count: 0, error: null })
+    })
+
+    mockUseAuth.mockReturnValue(
+      makeAuth('project_manager', ['projects.read', 'daily_updates.endorse', 'inventory.request', 'cash_advances.request'], 'Grace Lule'),
+    )
+    renderDashboard()
+
+    expect(await screen.findByRole('heading', { name: 'Projects today' })).toBeInTheDocument()
+    expect(await screen.findByText('Foundation curing completed', { exact: false })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: /Endorse Nakawa Tower/i })).toBeInTheDocument()
+  })
+
+  it('renders live floor pulse, last 7 days, and singular router copy on the MD dashboard', async () => {
+    mockUseServiceOverviewCounts.mockReturnValue({
+      isPending: false,
+      isError: false,
+      refetch: vi.fn(),
+      data: {
+        total_count: 10,
+        installation: { total: 5, active: 2, submitted: 1, follow_up_required: 0, work_completed: 1, open_urgent_tickets: 0, open_urgent_flags: 0 },
+        maintenance: { total: 5, active: 3, submitted: 1, follow_up_required: 0, work_completed: 0, open_urgent_tickets: 0, open_urgent_flags: 0 },
+        queues: {
+          intake_attention_count: 0,
+          draft_count: 0,
+          submitted_count: 2,
+          assigned_count: 3,
+          in_progress_count: 2,
+          follow_up_required_count: 0,
+          work_completed_count: 1,
+          coordinator_reviewed_count: 0,
+          reported_to_provider_count: 0,
+          provider_confirmed_count: 4,
+          cancelled_count: 0,
+          open_urgent_tickets: 0,
+          open_urgent_flags: 0,
+        },
+      },
+    })
+    mockReadRouterFloatOverview.mockResolvedValue({
+      cap: 5,
+      technicians: [],
+      available_routers: [{ id: 'r1' }],
+      active_float: [],
+    })
+    mockUseAuth.mockReturnValue(
+      makeAuth(
+        'managing_director',
+        ['service_requests.read', 'service_requests.monitor', 'projects.read_all', 'daily_updates.read_all', 'router_float.read'],
+        'Joel Akello',
+      ),
+    )
+    renderDashboard()
+
+    expect(await screen.findByRole('heading', { name: 'Operations overview' })).toBeInTheDocument()
+    expect(screen.getByText('On the floor now')).toBeInTheDocument()
+    expect(screen.getByText(/Last 7 days \(20 Nov – 26 Nov\):/i)).toBeInTheDocument()
+    expect(await screen.findByText(/1 CPE router in warehouse · 0 in technician float/i)).toBeInTheDocument()
   })
 
   it('formats server activity summary labels and preserves repeat visit counts', () => {

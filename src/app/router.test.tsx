@@ -636,7 +636,7 @@ describe('Batch 7F workspace routes', () => {
 
   it('gives the service technician a My Service Jobs link and no construction dashboard link', async () => {
     renderRouter('/dashboard', ['service_technician'], ['service_visits.read_assigned', 'service_visits.work_assigned'])
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'My field jobs today' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /My Service Jobs/i })).toHaveAttribute('href', '/services/my-jobs')
     expect(screen.queryByRole('link', { name: /Project Cash|Daily Tracker/i })).not.toBeInTheDocument()
   })

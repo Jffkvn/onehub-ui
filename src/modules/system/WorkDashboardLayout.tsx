@@ -92,10 +92,11 @@ export function QueuePanel({ queue, limit, embedded = false }: {
   embedded?: boolean
 }) {
   const visibleRows = queue.rows.slice(0, limit)
+  const hasRows = queue.rows.length > 0
   return (
     <section className={embedded ? 'min-w-0' : workPanel} aria-label={queue.title}>
       <div className={cn('mb-3 flex flex-wrap justify-between gap-2', queue.accent
-        ? cn('items-center rounded-lg px-3 py-2.5', workAccents[queue.accent.tone].surface)
+        ? cn('items-center rounded-lg px-3 py-2.5', hasRows ? workAccents[queue.accent.tone].surface : 'border border-line bg-canvas/70')
         : 'items-baseline')}>
         <div className="flex min-w-0 items-center gap-3">
           {queue.accent && <WorkIcon {...queue.accent} />}
@@ -105,7 +106,7 @@ export function QueuePanel({ queue, limit, embedded = false }: {
           </div>
         </div>
         {!queue.load.isPending && !queue.load.isError && limit !== undefined && queue.rows.length > 0 && (
-          <Link className="text-sm font-medium text-teal-700 hover:underline dark:text-teal-300" to={'?focus=' + queue.key}>
+          <Link className="shrink-0 text-sm font-medium text-teal-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald dark:text-teal-300" to={'?focus=' + queue.key}>
             {queue.rows.length > limit ? `View all ${queue.rows.length}` : `Open queue (${queue.rows.length})`}
           </Link>
         )}
@@ -114,13 +115,13 @@ export function QueuePanel({ queue, limit, embedded = false }: {
         {visibleRows.length ? (
           <ul className="divide-y divide-line">
             {visibleRows.map((row) => (
-              <li key={row.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
-                <div className="min-w-0">
+              <li key={row.id} className="flex items-center justify-between gap-4 py-2.5">
+                <div className="min-w-0 flex-1">
                   <p className="break-words text-base font-medium text-ink">{row.title}</p>
                   {row.detail && <div className="mt-0.5 text-sm text-soft">{row.detail}</div>}
                 </div>
                 {row.href && <Link aria-label={(row.action ?? 'Open') + ' ' + row.title}
-                  to={row.href} className="inline-flex items-center gap-1 rounded px-1 py-1 text-sm font-medium text-teal-700 hover:underline dark:text-teal-300">
+                  to={row.href} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1 py-1 text-sm font-medium text-teal-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald dark:text-teal-300">
                   {row.action ?? 'Open'} <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
                 </Link>}
               </li>
@@ -128,7 +129,7 @@ export function QueuePanel({ queue, limit, embedded = false }: {
           </ul>
         ) : <p className="py-2 text-sm text-soft">{queue.empty}</p>}
       </QueueState>
-      {queue.href && <Link className="mt-3 inline-block text-sm font-medium text-teal-700 hover:underline dark:text-teal-300" to={queue.href}>Open workspace</Link>}
+      {queue.href && <Link className="mt-3 inline-block text-sm font-medium text-teal-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald dark:text-teal-300" to={queue.href}>Open workspace</Link>}
     </section>
   )
 }
@@ -148,7 +149,7 @@ export function WorkDashboard({
   const focused = [...queues, ...overviewQueues].find((queue) => queue.key === params.get('focus'))
   if (focused) return (
     <div className="space-y-4">
-      <Link to="/dashboard" className="inline-flex items-center gap-2 text-sm font-medium text-teal-700 hover:underline dark:text-teal-300">
+      <Link to="/dashboard" className="inline-flex items-center gap-2 text-sm font-medium text-teal-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald dark:text-teal-300">
         <ArrowLeft aria-hidden="true" className="h-4 w-4" /> Back to dashboard
       </Link>
       <QueuePanel queue={focused} />
@@ -157,24 +158,28 @@ export function WorkDashboard({
   const cards = queues.length > 0 && (
     <section aria-label="Work queues" className={cn('grid gap-3 sm:grid-cols-2',
       queues.length === 3 ? 'lg:grid-cols-3' : 'xl:grid-cols-4')}>
-      {queues.map((queue) => (
-        <Link key={queue.key} to={'?focus=' + queue.key}
-          className={cn(workPanel, 'group flex items-start justify-between gap-2 hover:border-emerald focus-visible:outline focus-visible:outline-emerald',
-            queue.accent && workAccents[queue.accent.tone].surface,
-            queue.priority && queue.rows.length > 0 && !queue.load.isPending && !queue.load.isError && workCardTones[queue.priority])}>
-          <div className="flex min-w-0 items-start gap-3">
-            {queue.accent && <WorkIcon {...queue.accent} />}
-            <div className="min-w-0">
-              <p className="break-words text-base font-medium text-ink">{queue.title}</p>
-              <p className="mt-1 font-display text-3xl font-semibold tabular-nums text-ink">
-                {queue.load.isPending || queue.load.isError ? '—' : queue.rows.length.toLocaleString('en-UG')}
-              </p>
-              <p className="mt-0.5 text-sm text-soft">{queue.context}</p>
+      {queues.map((queue) => {
+        const isSettled = !queue.load.isPending && !queue.load.isError
+        const isEmpty = isSettled && queue.rows.length === 0
+        const hasAttention = Boolean(queue.priority && queue.rows.length > 0 && isSettled)
+        return (
+          <Link key={queue.key} to={'?focus=' + queue.key}
+            className={cn(workPanel, 'group flex items-start justify-between gap-2 hover:border-emerald focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald',
+              hasAttention && queue.priority && workCardTones[queue.priority])}>
+            <div className="flex min-w-0 items-start gap-3">
+              {queue.accent && <WorkIcon {...queue.accent} />}
+              <div className="min-w-0">
+                <p className="break-words text-base font-medium text-ink">{queue.title}</p>
+                <p className={cn('mt-1 font-display text-3xl font-semibold tabular-nums', isEmpty ? 'text-muted' : 'text-ink')}>
+                  {queue.load.isPending || queue.load.isError ? '—' : queue.rows.length.toLocaleString('en-UG')}
+                </p>
+                <p className="mt-0.5 text-sm text-soft">{queue.context}</p>
+              </div>
             </div>
-          </div>
-          <ArrowUpRight className="h-4 w-4 shrink-0 text-muted group-hover:text-emerald" aria-hidden="true" />
-        </Link>
-      ))}
+            <ArrowUpRight className="h-4 w-4 shrink-0 text-muted group-hover:text-emerald" aria-hidden="true" />
+          </Link>
+        )
+      })}
     </section>
   )
   return (

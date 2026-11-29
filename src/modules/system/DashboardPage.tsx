@@ -23,13 +23,15 @@ import {
   ServiceTechnicianDashboard,
 } from './FixedInternetDashboards'
 import { DirectorWorkDashboard } from './DirectorWorkDashboard'
+import { CfoWorkDashboard } from './CfoWorkDashboard'
 import { HrWorkDashboard } from './HrWorkDashboard'
+import { ProjectManagerWorkDashboard } from './ProjectManagerWorkDashboard'
 import { TowerWorkDashboard } from './TowerWorkDashboard'
 import { WarehouseWorkDashboard } from './WarehouseWorkDashboard'
 import type { WorkAccess } from './useWorkRead'
 import { systemSessionGuard } from './systemSession'
 import { workTimezone } from './workDashboardData'
-import { WorkIcon, type WorkAccent, workAccents, workCardTones, workPanel as panel } from './WorkDashboardLayout'
+import { WorkIcon, type WorkAccent, workCardTones, workPanel as panel } from './WorkDashboardLayout'
 
 const shortcuts = [
   'service-my-jobs', 'my-router-float', 'service-intake', 'service-dispatch', 'service-monitor',
@@ -58,6 +60,8 @@ const roleDashboards: Partial<Record<string, ComponentType<WorkAccess>>> = {
   hr_admin: HrWorkDashboard,
   coordinator: TowerWorkDashboard,
   warehouse_manager: WarehouseWorkDashboard,
+  cfo: CfoWorkDashboard,
+  project_manager: ProjectManagerWorkDashboard,
 }
 const dashboardHour = new Intl.DateTimeFormat('en-UG', {
   timeZone: workTimezone,
@@ -101,15 +105,15 @@ type Metric = {
 }
 
 function MetricCard({ label, value, path, accent, attention, failed, retry }: Metric) {
+  const isZero = value === 0
   return (
-    <article className={cn(panel, workAccents[accent.tone].surface,
-      attention && (value ?? 0) > 0 && workCardTones[attention])}>
-      <Link to={path} className="group flex items-start justify-between gap-2 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald">
+    <article className={cn(panel, attention && (value ?? 0) > 0 && workCardTones[attention])}>
+      <Link to={path} className="group flex items-start justify-between gap-2 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald">
         <div className="flex min-w-0 items-start gap-3">
           <WorkIcon {...accent} />
           <div className="min-w-0">
             <h2 className="text-base font-medium text-ink">{label}</h2>
-            <p className="mt-1 font-display text-2xl font-semibold tabular-nums text-ink">
+            <p className={cn('mt-1 font-display text-2xl font-semibold tabular-nums', isZero ? 'text-muted' : 'text-ink')}>
               {value === undefined ? '—' : value.toLocaleString('en-UG')}
             </p>
           </div>
@@ -265,7 +269,12 @@ export default function DashboardPage() {
   return (
     <div className="space-y-5">
       <DashboardWelcome name={auth.access?.profile?.displayName} now={now} />
-      {!hasWorkDashboard && !isServiceDeskView && <PageHeader title={isServiceCoordinatorView ? 'Dispatch today' : 'Dashboard'} className="[&_h1]:sm:text-2xl" />}
+      {!hasWorkDashboard && !isServiceDeskView && (
+        <PageHeader
+          title={isServiceCoordinatorView ? 'Dispatch today' : isServiceTechnicianView ? 'My field jobs today' : 'Dashboard'}
+          className="[&_h1]:sm:text-2xl"
+        />
+      )}
       {hasWorkDashboard && RoleDashboard ? (
         <RoleDashboard scope={scope} canOpen={canOpen} hasPermission={hasPermission} />
       ) : isServiceCoordinatorView ? (

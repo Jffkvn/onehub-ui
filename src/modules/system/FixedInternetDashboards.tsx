@@ -25,12 +25,12 @@ import {
   ServicePriorityPill,
   ServiceStatusPill,
   ServiceTimestamp,
-  ServiceTypeBadge,
   UrgentFlagBadge,
 } from '@/modules/field-services/components/ServiceBadges'
 import {
   classifyTechnicianAssignmentBucket,
   isServiceRequestOverdue,
+  SERVICE_TYPE_LABELS,
   type ServiceRequestListRow,
 } from '@/modules/field-services/schemas/services'
 import { readMyRouterFloat, readRouterFloatOverview } from '@/modules/warehouse/router-float/routerFloatApi'
@@ -61,18 +61,19 @@ function ActionCard({
 }) {
   const formatted =
     value === undefined ? '—' : typeof value === 'number' ? value.toLocaleString('en-UG') : value
+  const isZero = formatted === '0'
 
   return (
     <article className={cn(panel, tone !== 'default' && workCardTones[tone])}>
       <Link
         to={path}
-        className="group flex items-start justify-between gap-2 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald"
+        className="group flex items-start justify-between gap-2 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald"
       >
         <div className="flex min-w-0 items-start gap-3">
           <WorkIcon {...accent} />
           <div className="min-w-0">
             <h2 className="break-words text-base font-medium text-ink">{label}</h2>
-            <p className="mt-1 font-display text-3xl font-semibold tabular-nums text-ink">{formatted}</p>
+            <p className={cn('mt-1 font-display text-3xl font-semibold tabular-nums', isZero ? 'text-muted' : 'text-ink')}>{formatted}</p>
             {hint && <p className="mt-1 text-sm text-soft">{hint}</p>}
           </div>
         </div>
@@ -210,18 +211,18 @@ export function ServiceDeskDashboard({
                   : `/services/requests/${row.id}?from=${encodeURIComponent('/dashboard')}`
 
               return (
-                <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                  <div className="min-w-0 space-y-1">
+                <li key={row.id} className="flex items-center justify-between gap-4 py-3">
+                  <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs font-semibold text-ink">{row.internal_code}</span>
-                      <ServiceTypeBadge requestType={row.request_type} />
+                      <span className="text-xs text-soft">· {SERVICE_TYPE_LABELS[row.request_type]}</span>
                       <ServiceStatusPill status={row.status} />
                     </div>
                     <p className="break-words text-base font-medium text-ink">
                       {row.site_name} ({row.area_label}) — {row.provider_name} [{row.provider_reference}]
                     </p>
                   </div>
-                  <Link to={targetPath}>
+                  <Link to={targetPath} className="shrink-0">
                     <Button
                       type="button"
                       size="sm"
@@ -389,12 +390,12 @@ export function ServiceCoordinatorDashboard({
               const step = getCoordinatorNextStep(row)
               const overdue = isServiceRequestOverdue(row)
               return (
-                <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                  <div className="min-w-0 space-y-1">
+                <li key={row.id} className="flex items-center justify-between gap-4 py-3">
+                  <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs font-semibold text-ink">{row.internal_code}</span>
-                      <ServiceTypeBadge requestType={row.request_type} />
-                      <ServicePriorityPill priority={row.priority} />
+                      <span className="text-xs text-soft">· {SERVICE_TYPE_LABELS[row.request_type]}</span>
+                      {(row.priority === 'high' || row.priority === 'urgent') && <ServicePriorityPill priority={row.priority} />}
                       <ServiceStatusPill status={row.status} />
                       <UrgentFlagBadge status={row.highest_urgent_status} count={row.open_urgent_count} />
                       {overdue && (
@@ -416,7 +417,7 @@ export function ServiceCoordinatorDashboard({
                       )}
                     </p>
                   </div>
-                  <Link to={`/services/requests/${row.id}?from=${encodeURIComponent('/dashboard')}`}>
+                  <Link to={`/services/requests/${row.id}?from=${encodeURIComponent('/dashboard')}`} className="shrink-0">
                     <Button type="button" size="sm" variant="secondary">
                       {step.label}
                     </Button>
@@ -603,29 +604,28 @@ export function ServiceTechnicianDashboard({
         ) : (
           <ul className="divide-y divide-line">
             {actionableRows.map((job) => (
-              <li key={job.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <div className="min-w-0 space-y-1">
+              <li key={job.id} className="flex items-center justify-between gap-4 py-3">
+                <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-semibold text-ink">{job.internal_code}</span>
-                    <ServiceTypeBadge requestType={job.request_type} />
-                    <ServicePriorityPill priority={job.priority} />
-                    <ServiceStatusPill status={job.status} />
-                    {job.my_role && (
-                      <StatusPill tone="info" size="sm" withDot={false}>
-                        {job.my_role === 'lead' ? 'Lead' : 'Assistant'}
-                      </StatusPill>
-                    )}
-                    {job.open_visit_id && (
+                    <span className="text-xs text-soft">
+                      · {SERVICE_TYPE_LABELS[job.request_type]}
+                      {job.my_role ? (job.my_role === 'lead' ? ' · Lead' : ' · Assistant') : ''}
+                    </span>
+                    {(job.priority === 'high' || job.priority === 'urgent') && <ServicePriorityPill priority={job.priority} />}
+                    {job.open_visit_id ? (
                       <StatusPill tone="success" size="sm">
                         Visit in progress
                       </StatusPill>
+                    ) : (
+                      <ServiceStatusPill status={job.status} />
                     )}
                   </div>
                   <p className="break-words text-base font-medium text-ink">
                     {job.site_name} ({job.area_label}) · {job.provider_name}
                   </p>
                 </div>
-                <Link to={`/services/requests/${job.id}?from=${encodeURIComponent('/dashboard')}`}>
+                <Link to={`/services/requests/${job.id}?from=${encodeURIComponent('/dashboard')}`} className="shrink-0">
                   <Button type="button" size="sm" variant="primary">
                     {job.open_visit_id ? 'Continue Visit' : 'Open Job'}
                   </Button>

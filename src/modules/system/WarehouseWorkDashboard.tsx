@@ -94,13 +94,22 @@ export function WarehouseWorkDashboard({ scope, canOpen, hasPermission }: WorkAc
     empty: 'No router pickups are awaiting confirmation.',
   })
 
+  const secondaryKey =
+    ['returns-due', 'router-pickup', 'running-low'].find((key) =>
+      queues.some((queue) => queue.key === key && !queue.load.isPending && !queue.load.isError && queue.rows.length > 0),
+    ) ?? 'returns-due'
+  const visibleQueues = [
+    queues.find((queue) => queue.key === 'pending-requests'),
+    queues.find((queue) => queue.key === secondaryKey),
+  ].filter((queue): queue is WorkQueue => Boolean(queue))
+
   return <WorkDashboard title="Warehouse today" queues={queues}
     action={<div className="flex flex-wrap items-center gap-3">
       {canFloat && <Link to="/inventory/router-float" className="text-sm font-medium text-teal-700 hover:underline dark:text-teal-300">Router Float</Link>}
       {canOpen('receiving') && <Link className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700" to="/inventory/receiving">Receive stock</Link>}
     </div>}>
     <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-      {queues.filter((queue) => queue.key === 'pending-requests' || queue.key === 'returns-due').map((queue) =>
+      {visibleQueues.map((queue) =>
         <QueuePanel key={queue.key} queue={queue} limit={5} />)}
     </div>
   </WorkDashboard>
