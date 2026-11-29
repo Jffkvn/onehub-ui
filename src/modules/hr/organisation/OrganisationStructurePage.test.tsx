@@ -117,6 +117,7 @@ describe('Organisation Structure', () => {
       teams: { tower: [{ project_id: id(8), project_name: 'Nakawa site', coordinator_names: ['Moses Kato'] }], fixed_internet: null, can_view_project_cash: true },
     })
     const opener = await screen.findByRole('button', { name: /^Amina Okello, Chief Finance Officer/ })
+    expect(screen.queryByRole('heading', { name: 'Needs a reporting line' })).not.toBeInTheDocument()
     fireEvent.click(opener)
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).queryByText('Change reporting line')).not.toBeInTheDocument()

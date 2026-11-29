@@ -40,7 +40,7 @@ export default function OrganisationStructurePage() {
         )}
         {teams.isError && <p role="alert" className="text-sm text-soft">Could not load operational teams. <button className="underline" onClick={() => void teams.refetch()}>Retry</button></p>}
         {activeTab === 'teams' && teamData ? <OperationalTeams teams={teamData} /> :
-          <ReportingTree employees={people} onSelect={(id, button) => {
+          <ReportingTree employees={people} canReview={structure.data.can_edit} onSelect={(id, button) => {
             opener.current = button
             setSelectedId(id)
           }} />}

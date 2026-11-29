@@ -81,9 +81,10 @@ function Branch({ person, reports, visible, onSelect, depth }: BranchProps) {
 }
 
 export function ReportingTree({
-  employees, onSelect,
+  employees, canReview, onSelect,
 }: {
   employees: OrganisationPerson[]
+  canReview: boolean
   onSelect: (id: string, button: HTMLButtonElement) => void
 }) {
   const [search, setSearch] = useState('')
@@ -112,7 +113,7 @@ export function ReportingTree({
     .filter((root) => !visible || visible.has(root.id))
     .map((root) => <Branch key={root.id} person={root} reports={reports} visible={visible} onSelect={onSelect} depth={0} />)
   const leadership = renderBranches(executives)
-  const unassigned = renderBranches(needsReview)
+  const unassigned = canReview ? renderBranches(needsReview) : []
 
   return (
     <div className="space-y-6">
@@ -129,7 +130,7 @@ export function ReportingTree({
           </select>
         </label>
       </div>
-      {visible?.size === 0 && <p role="status" className="text-sm text-soft">No employees match your search.</p>}
+      {visible && leadership.length === 0 && unassigned.length === 0 && <p role="status" className="text-sm text-soft">No employees match your search.</p>}
       {leadership.length > 0 && (
         <section aria-labelledby="executive-leadership-heading" className="space-y-3">
           <h2 id="executive-leadership-heading" className="font-display text-lg font-semibold text-ink">Executive leadership</h2>
@@ -142,7 +143,9 @@ export function ReportingTree({
           <ul className="grid items-start gap-3 md:grid-cols-2">{unassigned}</ul>
         </section>
       )}
-      {people.length === 0 && <p className="text-sm text-soft">There are no active employees to show.</p>}
+      {!visible && leadership.length === 0 && unassigned.length === 0 && (
+        <p className="text-sm text-soft">{people.length ? 'Reporting lines are being prepared.' : 'There are no active employees to show.'}</p>
+      )}
     </div>
   )
 }
