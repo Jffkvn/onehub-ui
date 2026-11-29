@@ -18,6 +18,7 @@ const sample: OrganisationPerson[] = [
   { id: id(3), name: 'Julie Moore', title: 'Project Manager', department: 'Projects', manager_id: id(1), is_top_level: false, version: 1 },
   { id: id(4), name: 'Grace Atim', title: 'Installation Technician', department: 'Fixed Internet', manager_id: id(3), is_top_level: false, version: 2 },
   { id: id(5), name: 'Grace Atim', title: 'Warehouse Assistant', department: 'Warehouse', manager_id: id(9), is_top_level: false, version: 1 },
+  { id: id(6), name: 'Alex Nsubuga', title: 'Stock Clerk', department: 'Warehouse', manager_id: id(5), is_top_level: false, version: 1 },
 ]
 
 const noTeams: OrganisationTeams = { tower: null, fixed_internet: null, can_view_project_cash: false }
@@ -52,6 +53,34 @@ describe('Organisation Structure', () => {
   beforeEach(() => { rpc.mockReset() })
   afterEach(cleanup)
 
+  it('opens direct reports from the manager card and has whole-chart controls', async () => {
+    mount()
+    const john = await screen.findByRole('button', { name: /^John Juma, Managing Director/ })
+    const julie = screen.getByRole('button', { name: /^Julie Moore, Project Manager/ })
+    expect(john).toHaveAttribute('aria-expanded', 'true')
+    expect(julie).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^Grace Atim, Installation Technician/ })).not.toBeInTheDocument()
+
+    fireEvent.click(julie)
+    expect(julie).toHaveAttribute('aria-expanded', 'true')
+    const grace = screen.getByRole('button', { name: /^Grace Atim, Installation Technician/ })
+    expect(grace.closest('ul')?.parentElement).toContainElement(julie)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
+    expect(john).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^Julie Moore, Project Manager/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Amina Okello, Chief Finance Officer/ })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+    expect(screen.getByRole('button', { name: /^Grace Atim, Installation Technician/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Fit to screen' })).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Overview' }))
+    expect(john).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: /^Julie Moore, Project Manager/ })).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('expands reporting paths for a department search and keeps unresolved staff visible before filtering', async () => {
     mount()
     expect(await screen.findByRole('heading', { name: 'Needs a reporting line' })).toBeInTheDocument()
@@ -68,9 +97,18 @@ describe('Organisation Structure', () => {
     expect(screen.queryByRole('button', { name: 'Operational teams' })).not.toBeInTheDocument()
   })
 
+  it('lets HR find and review reports on a branch that needs a reporting line', async () => {
+    mount()
+    const review = await screen.findByRole('region', { name: 'Needs a reporting line' })
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Alex Nsubuga' } })
+    expect(within(review).getByRole('button', { name: /^Grace Atim, Warehouse Assistant/ })).toBeInTheDocument()
+    fireEvent.click(within(review).getByRole('button', { name: /^Alex Nsubuga, Stock Clerk/ }))
+    expect(await within(screen.getByRole('dialog')).findByText('Alex Nsubuga')).toBeInTheDocument()
+  })
+
   it('submits the selected employee and version and shows the saved audit entry', async () => {
     mount()
-    fireEvent.click(await screen.findByRole('button', { name: 'Expand reports for Julie Moore' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Julie Moore, Project Manager/ }))
     fireEvent.click(within(screen.getByRole('region', { name: 'Executive leadership' })).getByRole('button', { name: /^Grace Atim, Installation Technician/ }))
     const dialog = await screen.findByRole('dialog')
     fireEvent.change(within(dialog).getByLabelText('New manager'), { target: { value: id(2) } })
@@ -86,7 +124,7 @@ describe('Organisation Structure', () => {
 
   it('preserves an open draft when a newer reporting version is fetched', async () => {
     const client = mount()
-    fireEvent.click(await screen.findByRole('button', { name: /^Julie Moore/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'View details for Julie Moore, Project Manager, Projects' }))
     const dialog = await screen.findByRole('dialog')
     const reason = within(dialog).getByLabelText('Reason for change')
     fireEvent.change(reason, { target: { value: 'My open draft' } })
@@ -102,7 +140,7 @@ describe('Organisation Structure', () => {
 
   it('offers a reload after a stale change and disables resubmission', async () => {
     mount({ stale: true })
-    fireEvent.click(await screen.findByRole('button', { name: /^Julie Moore, Project Manager/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'View details for Julie Moore, Project Manager, Projects' }))
     const dialog = await screen.findByRole('dialog')
     fireEvent.change(within(dialog).getByLabelText('New manager'), { target: { value: id(2) } })
     fireEvent.change(within(dialog).getByLabelText('Reason for change'), { target: { value: 'Team reassignment' } })

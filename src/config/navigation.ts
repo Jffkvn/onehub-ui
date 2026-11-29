@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import type { UserRole } from './modules'
+import { primaryWorkRole, type UserRole } from './modules'
 import {
   LayoutDashboard,
   Network,
@@ -76,7 +76,7 @@ export const CASH_ALLOWED_ROLES: readonly UserRole[] = [
   'managing_director',
 ]
 
-export const ORGANISATION_ROLES: readonly UserRole[] = ['hr_admin', 'managing_director', 'cfo']
+export const ORGANISATION_ROLES: readonly UserRole[] = ['hr_admin', 'managing_director', 'cfo', 'head_of_projects']
 
 export const NAV_SECTIONS: NavSection[] = [
   'Home',
@@ -638,7 +638,7 @@ export function getPermittedNav(
   roleKeys?: readonly UserRole[],
 ): GroupedNavSection[] {
   const permitted = NAV_ITEMS.filter((item) => isItemPermitted(item, permissionKeys, roleKeys))
-  const primaryRole = roleKeys?.find((role) => role !== 'employee') ?? roleKeys?.[0]
+  const primaryRole = primaryWorkRole(roleKeys ?? [])
   const sectionOrder = (primaryRole ? ROLE_SECTION_ORDER[primaryRole] : undefined) ?? DEFAULT_SECTION_ORDER
 
   const hasWorkSections = permitted.some(

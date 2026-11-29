@@ -350,11 +350,15 @@ describe('AppRouter RBAC & Navigation (DEF-01 / DEF-09 / SPA Nav)', () => {
     mockUseAuth.mockReset()
   })
 
-  it('requires a pilot role and the organisation read grant on the direct link', async () => {
+  it('requires a designated role and the organisation read grant on the direct link', async () => {
     const path = '/people/organisation'
     const executive = renderRouter(path, ['cfo'], ['organisation.read'])
     expect(await screen.findByRole('heading', { name: 'Organisation Structure' })).toBeInTheDocument()
     executive.unmount()
+
+    const head = renderRouter(path, ['head_of_projects', 'project_manager'], ['organisation.read'])
+    expect(await screen.findByRole('heading', { name: 'Organisation Structure' })).toBeInTheDocument()
+    head.unmount()
 
     const hr = renderRouter(path, ['hr_admin'], ['employees.read'])
     expect(await screen.findByRole('heading', { name: /Permission Denied/i })).toBeInTheDocument()

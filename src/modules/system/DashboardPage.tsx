@@ -6,7 +6,7 @@ import { useEffect, useState, type ComponentType } from 'react'
 import { PageHeader } from '@/components/patterns/PageHeader'
 import { Button } from '@/components/ui/Button'
 import { StatusPill } from '@/components/ui/StatusPill'
-import type { UserRole } from '@/config/modules'
+import { primaryWorkRole, type UserRole } from '@/config/modules'
 import { isItemPermitted, NAV_ITEMS, type NavItem } from '@/config/navigation'
 import { cn } from '@/lib/utils'
 import { useProtectedIdentityScope } from '@/lib/idempotency/pendingOperations'
@@ -175,7 +175,7 @@ export default function DashboardPage() {
   const permitted = NAV_ITEMS.filter((item) => isItemPermitted(item, permissionKeys, roleKeys))
   const canOpen = (key: string) => permitted.some((item) => item.key === key)
   const live = scope.isAuthReady && !(import.meta.env.DEV && auth.devPreviewRole)
-  const primaryRole = roleKeys.find((role) => role !== 'employee') ?? roleKeys[0]
+  const primaryRole = primaryWorkRole(roleKeys)
   const preferredActions = primaryRole ? roleShortcuts[primaryRole] ?? [] : []
   const actions = [...new Set([...preferredActions, ...shortcuts])]
     .flatMap((key) => permitted.find((item) => item.key === key) ?? [])

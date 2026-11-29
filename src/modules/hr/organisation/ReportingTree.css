@@ -1,0 +1,90 @@
+.organisation-chart-viewport {
+  height: clamp(24rem, 56vh, 42rem);
+  overflow: auto;
+  background-color: rgb(var(--color-canvas));
+  background-image: radial-gradient(circle, rgb(var(--color-muted) / 0.25) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.organisation-chart-stage {
+  width: max-content;
+  margin-inline: auto;
+  /* Transforms alone leave the unscaled chart in the viewport's scroll bounds. */
+  overflow: clip;
+}
+
+.organisation-chart-roots,
+.organisation-chart-reports {
+  display: flex;
+  align-items: flex-start;
+  width: max-content;
+}
+
+.organisation-chart-roots {
+  --reporting-gap: 2.5rem;
+  --reporting-line: rgb(var(--color-emerald-600) / 0.65);
+  gap: 1.5rem;
+  padding: 1.5rem;
+  transform-origin: top left;
+}
+
+.organisation-chart-branch {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+}
+
+.organisation-chart-reports {
+  position: relative;
+  padding-top: var(--reporting-gap);
+}
+
+.organisation-chart-reports > .organisation-chart-branch {
+  padding-inline: 0.5rem;
+}
+
+/* Each sibling contributes its part of a shared horizontal line. */
+.organisation-chart-reports::before,
+.organisation-chart-reports > .organisation-chart-branch::before,
+.organisation-chart-reports > .organisation-chart-branch::after {
+  position: absolute;
+  content: '';
+  pointer-events: none;
+  background-color: var(--reporting-line);
+}
+
+.organisation-chart-reports::before,
+.organisation-chart-reports > .organisation-chart-branch::before {
+  left: calc(50% - 1px);
+  width: 2px;
+  height: calc(var(--reporting-gap) / 2 + 1px);
+}
+
+.organisation-chart-reports::before {
+  top: 0;
+}
+
+.organisation-chart-reports > .organisation-chart-branch::before,
+.organisation-chart-reports > .organisation-chart-branch::after {
+  top: calc(var(--reporting-gap) / -2);
+}
+
+.organisation-chart-reports > .organisation-chart-branch::after {
+  left: 0;
+  right: 0;
+  height: 2px;
+}
+
+.organisation-chart-reports > .organisation-chart-branch:first-child::after {
+  left: calc(50% - 1px);
+}
+
+.organisation-chart-reports > .organisation-chart-branch:last-child::after {
+  right: calc(50% - 1px);
+}
+
+.organisation-chart-reports > .organisation-chart-branch:only-child::after {
+  display: none;
+}

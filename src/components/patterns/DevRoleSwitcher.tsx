@@ -197,6 +197,8 @@ export const MOCK_ROLE_PERMISSIONS: Record<UserRole, string[]> = {
     'router_float.read',
   ],
 
+  head_of_projects: ['organisation.read'],
+
   project_manager: [
     'announcements.read',
     'insurance.read_self',

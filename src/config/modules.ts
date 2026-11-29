@@ -17,6 +17,7 @@ export const userRoleKeys = [
   'employee',
   'coordinator',
   'project_manager',
+  'head_of_projects',
   'warehouse_manager',
   'cfo',
   'managing_director',
@@ -28,6 +29,11 @@ export const userRoleKeys = [
 ] as const
 
 export type UserRole = (typeof userRoleKeys)[number]
+
+export function primaryWorkRole(roles: readonly UserRole[]): UserRole | undefined {
+  return roles.find((role) => role !== 'employee' && role !== 'head_of_projects') ??
+    roles.find((role) => role === 'employee') ?? roles[0]
+}
 
 export type ModuleKey =
   | 'home'
@@ -198,6 +204,7 @@ export const roleLabels: Record<UserRole, string> = {
   employee: 'Employee',
   coordinator: 'Tower Coordinator',
   project_manager: 'Project Manager',
+  head_of_projects: 'Head of Projects',
   warehouse_manager: 'Warehouse Manager',
   cfo: 'Chief Finance Officer',
   managing_director: 'Managing Director',

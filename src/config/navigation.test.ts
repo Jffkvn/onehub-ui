@@ -91,15 +91,24 @@ describe('Navigation Config & Permissions Gating', () => {
     ])
   })
 
-  it('limits Organisation Structure to the three pilot roles with its own grant', () => {
+  it('limits Organisation Structure to the designated roles with its own grant', () => {
     const visible = (roles: Parameters<typeof getPermittedNav>[1], permissions: string[]) =>
       getPermittedNav(permissions, roles).some((section) => section.items.some((item) => item.path === '/people/organisation'))
-    for (const role of ['hr_admin', 'managing_director', 'cfo'] as const) {
+    for (const role of ['hr_admin', 'managing_director', 'cfo', 'head_of_projects'] as const) {
       expect(visible([role], ['organisation.read'])).toBe(true)
       expect(visible([role], ['employees.read'])).toBe(false)
     }
     expect(visible(['employee'], ['organisation.read'])).toBe(false)
     expect(visible(['project_manager'], ['organisation.read'])).toBe(false)
+  })
+
+  it('keeps the sidebar order of an existing work role when chart access is added', () => {
+    const permissions = ['projects.read_operational', 'organisation.read', 'leave.read_self']
+    const sections = getPermittedNav(permissions, ['head_of_projects', 'project_manager']).map((section) => section.section)
+    expect(sections).toEqual(['Home', 'Operations', 'People', 'My Self-Service'])
+
+    const employeeSections = getPermittedNav(permissions, ['employee', 'head_of_projects']).map((section) => section.section)
+    expect(employeeSections.indexOf('My Self-Service')).toBeLessThan(employeeSections.indexOf('People'))
   })
 
   it('gates announcement reading and management independently', () => {
