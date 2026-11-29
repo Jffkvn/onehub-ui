@@ -76,6 +76,13 @@ export const CASH_ALLOWED_ROLES: readonly UserRole[] = [
   'managing_director',
 ]
 
+export const INVENTORY_OVERSIGHT = 'inventory.read_all'
+export const inventoryViewPermissions = {
+  requests: ['inventory.approve', 'inventory.request', 'inventory.issue', INVENTORY_OVERSIGHT],
+  receiving: ['inventory.receipt', INVENTORY_OVERSIGHT],
+  custody: ['inventory.issue', INVENTORY_OVERSIGHT],
+}
+
 export const ORGANISATION_ROLES: readonly UserRole[] = ['hr_admin', 'managing_director', 'cfo', 'head_of_projects']
 
 export const NAV_SECTIONS: NavSection[] = [
@@ -336,10 +343,10 @@ export const NAV_ITEMS: NavItem[] = [
   // ─── Inventory ────────────────────────────────────────────────────────────
   {
     key: 'inventory',
-    label: 'Inventory',
+    label: 'Inventory Overview',
     path: '/inventory',
     icon: Package,
-    section: 'Operations',
+    section: 'Inventory',
     permission: 'inventory.read',
   },
 
@@ -421,7 +428,7 @@ export const NAV_ITEMS: NavItem[] = [
     path: '/inventory/requests',
     icon: ClipboardList,
     section: 'Inventory',
-    anyOf: ['inventory.approve', 'inventory.request', 'inventory.issue'],
+    anyOf: inventoryViewPermissions.requests,
     countKey: 'stockRequests',
   },
   {
@@ -430,7 +437,15 @@ export const NAV_ITEMS: NavItem[] = [
     path: '/inventory/receiving',
     icon: ArrowDownToLine,
     section: 'Inventory',
-    permission: 'inventory.receipt',
+    anyOf: inventoryViewPermissions.receiving,
+  },
+  {
+    key: 'ledger',
+    label: 'Stock Ledger',
+    path: '/inventory/ledger',
+    icon: FileText,
+    section: 'Inventory',
+    permission: 'inventory.read',
   },
   {
     key: 'router-float',
@@ -440,14 +455,6 @@ export const NAV_ITEMS: NavItem[] = [
     section: 'Inventory',
     anyOf: ['router_float.read', 'inventory.issue', 'inventory.receipt'],
     disallowMonitorOnly: true,
-  },
-  {
-    key: 'ledger',
-    label: 'Stock Ledger',
-    path: '/inventory/ledger',
-    icon: FileText,
-    section: 'Inventory',
-    permission: 'inventory.read',
   },
   {
     key: 'bulk',
@@ -482,7 +489,7 @@ export const NAV_ITEMS: NavItem[] = [
     path: '/custody/issued',
     icon: ArrowUpRight,
     section: 'Custody',
-    permission: 'inventory.issue',
+    anyOf: inventoryViewPermissions.custody,
     countKey: 'issuedAssets',
   },
   {
@@ -491,7 +498,7 @@ export const NAV_ITEMS: NavItem[] = [
     path: '/custody/returns',
     icon: Clock,
     section: 'Custody',
-    permission: 'inventory.issue',
+    anyOf: inventoryViewPermissions.custody,
     countKey: 'returnsDue',
   },
 
@@ -613,13 +620,14 @@ function orderSectionItems(section: NavSection, items: NavItem[], primaryRole?: 
   }
   if (section === 'Inventory' && primaryRole === 'warehouse_manager') {
     return orderItemsByKeys(items, [
-      'router-float',
+      'inventory',
       'requests',
       'employee-equipment',
       'receiving',
       'consumables',
       'equipment',
       'ledger',
+      'router-float',
       'bulk',
       'warehouse-settings',
     ])

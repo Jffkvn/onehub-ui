@@ -176,7 +176,9 @@ function CustodyContent({ canReturn, mode, scope }: { canReturn: boolean; mode: 
     <div className="space-y-5">
       <PageHeader
         title={isReturns ? 'Returns Due' : 'Issued Assets'}
-        subtitle={isReturns ? 'Review due dates and record equipment returns.' : 'See who has equipment checked out.'}
+        subtitle={isReturns
+          ? canReturn ? 'Review due dates and record equipment returns.' : 'See which equipment is due back.'
+          : 'See who has equipment checked out.'}
       />
 
       {confirmation && <p role="status" className="rounded-md bg-emerald-tint px-3 py-2 text-sm text-ink">{confirmation}</p>}

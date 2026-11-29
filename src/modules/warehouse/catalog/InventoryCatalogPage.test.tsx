@@ -14,7 +14,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/supabase/client', () => ({ getSupabaseClient: () => mocks }))
 vi.mock('@/modules/auth/AuthProvider', () => ({
-  useAuth: () => ({ status: 'authenticated', session: { userId: 'warehouse-reader' }, authEpoch: 1 }),
+  useAuth: () => ({
+    status: 'authenticated', session: { userId: 'inventory-reader' }, authEpoch: 1,
+    access: { roleKeys: ['managing_director'], permissionKeys: ['inventory.read', 'inventory.read_all', 'router_float.read'] },
+  }),
 }))
 vi.mock('qrcode', () => ({ default: { toDataURL: mocks.toDataURL } }))
 
@@ -76,7 +79,13 @@ describe('Inventory catalog', () => {
     expect(availableAssets.eq).toHaveBeenCalledWith('status', 'available')
     expect(warehouses.eq).toHaveBeenCalledWith('status', 'active')
     expect(mocks.rpc).toHaveBeenCalledWith('rpc_list_stock_requests', { p_request_id: null })
-    expect(screen.getByRole('link', { name: 'Stock ledger' })).toHaveAttribute('href', '/inventory/ledger')
+    const shortcuts = within(screen.getByRole('navigation', { name: 'Inventory shortcuts' }))
+    expect(shortcuts.getByRole('link', { name: 'Stock Ledger' })).toHaveAttribute('href', '/inventory/ledger')
+    expect(shortcuts.getByRole('link', { name: 'Router Float' })).toHaveAttribute('href', '/inventory/router-float')
+    expect(shortcuts.getByRole('link', { name: 'Stock Requests' })).toHaveAttribute('href', '/inventory/requests')
+    expect(shortcuts.getByRole('link', { name: 'Receiving' })).toHaveAttribute('href', '/inventory/receiving')
+    expect(shortcuts.getByRole('link', { name: 'Issued Assets' })).toHaveAttribute('href', '/custody/issued')
+    expect(shortcuts.queryByRole('link', { name: 'Bulk Tools' })).not.toBeInTheDocument()
   })
 
   it('totals all visible movements for a material, including those beyond the first response', async () => {

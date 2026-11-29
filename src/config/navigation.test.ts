@@ -45,6 +45,7 @@ const validPermissions = [
     'service_alerts.resolve',
     'router_float.read',
     'organisation.read',
+    'inventory.read_all', // 0136 Managing Director inventory oversight
   ]),
 ]
 
@@ -151,6 +152,7 @@ describe('Navigation Config & Permissions Gating', () => {
       'inventory.receipt',
       'inventory.adjust',
       'inventory.issue',
+      'projects.read_operational',
       'reports.view',
     ]
     const nav = getPermittedNav(warehousePermissions, ['warehouse_manager'])
@@ -163,6 +165,26 @@ describe('Navigation Config & Permissions Gating', () => {
       '/custody/returns',
       '/custody/issued',
     ])
+  })
+
+  it('places the MD’s complete Inventory menu under Inventory with the overview first', () => {
+    const nav = getPermittedNav(['inventory.read', 'inventory.read_all', 'router_float.read'], ['managing_director'])
+    expect(nav.find(({ section }) => section === 'Inventory')?.items.map(({ path }) => path)).toEqual([
+      '/inventory', '/inventory/consumables', '/inventory/equipment', '/inventory/requests',
+      '/inventory/receiving', '/inventory/ledger', '/inventory/router-float',
+    ])
+    expect(nav.find(({ section }) => section === 'Custody')?.items.map(({ path }) => path)).toEqual([
+      '/custody/returns', '/custody/issued',
+    ])
+    expect(nav.flatMap(({ items }) => items.map(({ path }) => path))).not.toContain('/inventory/bulk')
+  })
+
+  it('keeps receipt history and custody outside an ordinary project reader’s menu', () => {
+    const nav = getPermittedNav(['inventory.read', 'inventory.request'], ['project_manager'])
+    const paths = nav.flatMap(({ items }) => items.map(({ path }) => path))
+    expect(paths).toContain('/inventory')
+    expect(paths).not.toContain('/inventory/receiving')
+    expect(paths).not.toContain('/custody/issued')
   })
 
   it('orders operational sections first for Fixed Internet, Tower, and Admin roles with My Self-Service collapsed last', () => {

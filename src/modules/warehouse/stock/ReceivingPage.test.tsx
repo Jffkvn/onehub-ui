@@ -115,7 +115,18 @@ it('stops a second submission when the receipt result is unknown', async () => {
   expect(rpc).toHaveBeenCalledOnce()
 })
 
-it('does not fetch receipt or stock data for a read-only role', () => {
+it('shows receipt history to inventory oversight accounts without loading receipt entry options', async () => {
+  permissionKeys = ['inventory.read', 'inventory.read_all']
+  mount()
+  expect(await screen.findByRole('heading', { name: 'Recent receipts' })).toBeInTheDocument()
+  await screen.findByText('No receipts yet')
+  expect(from).toHaveBeenCalledOnce()
+  expect(from).toHaveBeenCalledWith('stock_receipts')
+  expect(screen.queryByRole('button', { name: 'Record receipt' })).not.toBeInTheDocument()
+  expect(rpc).not.toHaveBeenCalled()
+})
+
+it('does not fetch receipt or stock data for an ordinary inventory reader', () => {
   permissionKeys = ['inventory.read']
   mount()
   expect(screen.getByRole('heading', { name: /permission denied/i })).toBeInTheDocument()

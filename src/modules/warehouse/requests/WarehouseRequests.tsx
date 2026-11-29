@@ -10,6 +10,7 @@ import { Dialog } from '@/components/ui/Dialog'
 import { FieldError, Input } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { StatusPill } from '@/components/ui/StatusPill'
+import { inventoryViewPermissions } from '@/config/navigation'
 import { isAbortError, useProtectedIdentityScope, type IdentityScopeRef } from '@/lib/idempotency/pendingOperations'
 import { getTodayIsoInZone } from '@/modules/attendance/lib/zonedTime'
 import { useAuth } from '@/modules/auth/AuthProvider'
@@ -35,7 +36,7 @@ function useWarehouseAccess() {
   const scope = useProtectedIdentityScope(auth)
   const permissions = auth.access?.permissionKeys ?? []
   const canRead = scope.isAuthReady && Boolean(scope.identityKey)
-    && ['inventory.approve', 'inventory.issue', 'inventory.request'].some((key) => permissions.includes(key))
+    && inventoryViewPermissions.requests.some((key) => permissions.includes(key))
   const roles = auth.access?.roleKeys ?? []
   return {
     scope,

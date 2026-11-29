@@ -1,5 +1,5 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
-import { ArrowRight, Boxes, ClipboardCheck, History, Package, QrCode, Search, Warehouse } from 'lucide-react'
+import { ArrowRight, Boxes, ClipboardCheck, Package, QrCode, Search, Warehouse } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
 import { Input } from '@/components/ui/Input'
 import { StatusPill, type StatusPillProps } from '@/components/ui/StatusPill'
+import { getPermittedNav } from '@/config/navigation'
 import { useProtectedIdentityScope, type IdentityScopeRef } from '@/lib/idempotency/pendingOperations'
 import { formatDateTimeInZone } from '@/modules/attendance/lib/zonedTime'
 import { useAuth } from '@/modules/auth/AuthProvider'
@@ -163,15 +164,16 @@ function CatalogTable<T extends { id: string }>({
   )
 }
 
+const inventoryShortcuts = new Set(['consumables', 'equipment', 'requests', 'receiving', 'ledger', 'router-float', 'issued', 'returns'])
+
 function InventoryOverviewView({ scope }: { scope: IdentityScopeRef }) {
+  const { access } = useAuth()
   const overview = useCatalogQuery(scope, ['overview'], (signal) => readInventoryOverview(scope, signal))
   const movements = useCatalogQuery(scope, ['recent'], (signal) => readStockMovements(0, 5, scope, signal))
   const counts = overview.data
-  const links = [
-    { title: 'Consumables', path: '/inventory/consumables', icon: Package },
-    { title: 'Equipment assets', path: '/inventory/equipment', icon: Boxes },
-    { title: 'Stock ledger', path: '/inventory/ledger', icon: History },
-  ]
+  const links = getPermittedNav(access?.permissionKeys ?? [], access?.roleKeys)
+    .flatMap(({ items }) => items)
+    .filter(({ key }) => inventoryShortcuts.has(key))
 
   return (
     <>
@@ -194,11 +196,11 @@ function InventoryOverviewView({ scope }: { scope: IdentityScopeRef }) {
           />
         </div>
       )}
-      <nav aria-label="Inventory shortcuts" className="grid gap-3 sm:grid-cols-3">
-        {links.map(({ title, path, icon: Icon }) => (
+      <nav aria-label="Inventory shortcuts" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {links.map(({ label, path, icon: Icon }) => (
           <Link key={path} to={path} className="flex items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-sm font-semibold text-ink shadow-xs hover:border-emerald focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald">
-            <Icon className="shrink-0 text-emerald" size={17} aria-hidden="true" />
-            <span className="flex-1">{title}</span>
+            <Icon className="size-[17px] shrink-0 text-emerald" aria-hidden="true" />
+            <span className="flex-1">{label}</span>
             <ArrowRight className="shrink-0 text-muted" size={15} aria-hidden="true" />
           </Link>
         ))}

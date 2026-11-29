@@ -1154,9 +1154,11 @@ export function RouterFloatPage() {
     <main className="mx-auto max-w-6xl space-y-6">
       <PageHeader
         eyebrow="Inventory · Fixed Internet"
-        title="Router Float & CPE Receiving"
-        subtitle="Receive supplier router batches by serial/MAC, issue up to 5 routers per technician, and confirm faulty returns."
-        actions={
+        title={canReceive ? 'Router Float & CPE Receiving' : 'Router Float'}
+        subtitle={canReceive
+          ? 'Track routers with technicians and receive supplier deliveries by serial number and MAC address.'
+          : 'See available routers, technician pickups, and returns.'}
+        actions={canReceive && (
           <div role="group" aria-label="Router workflow view" className="flex flex-wrap gap-2">
             <Button
               type="button"
@@ -1165,24 +1167,22 @@ export function RouterFloatPage() {
               leftIcon={<Router className="h-4 w-4" />}
               onClick={() => setTab('float')}
             >
-              Float &amp; Issuance
+              {canIssue ? 'Float & Issuance' : 'Router Float'}
             </Button>
-            {canReceive && (
-              <Button
-                type="button"
-                size="sm"
-                variant={tab === 'receive' ? 'primary' : 'outline'}
-                leftIcon={<PackagePlus className="h-4 w-4" />}
-                onClick={() => setTab('receive')}
-              >
-                Receive Router Delivery
-              </Button>
-            )}
+            <Button
+              type="button"
+              size="sm"
+              variant={tab === 'receive' ? 'primary' : 'outline'}
+              leftIcon={<PackagePlus className="h-4 w-4" />}
+              onClick={() => setTab('receive')}
+            >
+              Receive Router Delivery
+            </Button>
           </div>
-        }
+        )}
       />
 
-      {tab === 'float' ? (
+      {!canReceive || tab === 'float' ? (
         <FloatIssuancePanel
           scope={scope}
           canIssue={canIssue}

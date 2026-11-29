@@ -6,7 +6,7 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { RequireAuth } from '@/modules/auth/RequireAuth'
 import { RequirePermission } from '@/modules/auth/RequirePermission'
 import { useAuth } from '@/modules/auth/AuthProvider'
-import { CASH_ALLOWED_ROLES, isItemPermitted, isMonitorOnlyAccount, NAV_ITEMS, ORGANISATION_ROLES } from '@/config/navigation'
+import { CASH_ALLOWED_ROLES, inventoryViewPermissions, isItemPermitted, isMonitorOnlyAccount, NAV_ITEMS, ORGANISATION_ROLES } from '@/config/navigation'
 import { MOCK_ROLE_PERMISSIONS } from '@/components/patterns/DevRoleSwitcher'
 
 // Lazy-loaded Auth & System pages
@@ -383,21 +383,18 @@ function ProtectedShellLayout() {
           <Route element={<RequirePermission permission="service_requests.monitor" />}>
             <Route path="/services/monitor" element={<ServiceMonitorPage />} />
           </Route>
-          <Route element={<RequirePermission permission="inventory.read" />}>
-            <Route path="/inventory" element={<InventoryCatalogPage view="overview" />} />
-          </Route>
-
           {/* Inventory */}
           <Route element={<RequirePermission permission="inventory.read" />}>
+            <Route path="/inventory" element={<InventoryCatalogPage view="overview" />} />
             <Route path="/inventory/consumables" element={<InventoryCatalogPage view="consumables" />} />
             <Route path="/inventory/equipment" element={<InventoryCatalogPage view="equipment" />} />
             <Route path="/inventory/ledger" element={<InventoryCatalogPage view="ledger" />} />
           </Route>
-          <Route element={<RequirePermission anyOf={['inventory.approve', 'inventory.request', 'inventory.issue']} />}>
+          <Route element={<RequirePermission anyOf={inventoryViewPermissions.requests} />}>
             <Route path="/inventory/requests" element={<WarehouseRequestsPage />} />
             <Route path="/inventory/requests/:requestId" element={<WarehouseRequestDetailPage />} />
           </Route>
-          <Route element={<RequirePermission permission="inventory.receipt" />}>
+          <Route element={<RequirePermission anyOf={inventoryViewPermissions.receiving} />}>
             <Route path="/inventory/receiving" element={<ReceivingPage />} />
           </Route>
           <Route
@@ -425,7 +422,7 @@ function ProtectedShellLayout() {
           </Route>
 
           {/* Custody */}
-          <Route element={<RequirePermission permission="inventory.issue" />}>
+          <Route element={<RequirePermission anyOf={inventoryViewPermissions.custody} />}>
             <Route path="/custody/issued" element={<CustodyPage mode="issued" />} />
             <Route path="/custody/returns" element={<CustodyPage mode="returns" />} />
           </Route>

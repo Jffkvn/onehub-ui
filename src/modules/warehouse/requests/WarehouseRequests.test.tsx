@@ -105,6 +105,17 @@ describe('warehouse requests', () => {
     })
   })
 
+  it('lets the MD inspect a stock request without creation, approval or issue actions', async () => {
+    role = 'managing_director'
+    permissions = ['inventory.read', 'inventory.read_all']
+    mount()
+    const request = await screen.findByRole('link', { name: /Tower 4/ })
+    expect(screen.queryByRole('button', { name: 'New stock request' })).not.toBeInTheDocument()
+    fireEvent.click(request)
+    expect(await screen.findByText('Splicer')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Request actions' })).not.toBeInTheDocument()
+  })
+
   it('submits a serialized equipment request only for an assigned project', async () => {
     mount()
     fireEvent.click(await screen.findByRole('button', { name: 'New stock request' }))

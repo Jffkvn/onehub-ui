@@ -9,6 +9,7 @@ import { FieldError, Input, Textarea } from '@/components/ui/Input'
 import { isAbortError, useProtectedIdentityScope, type IdentityScopeRef } from '@/lib/idempotency/pendingOperations'
 import { formatLocalDateLabel, getTodayIsoInZone } from '@/modules/attendance/lib/zonedTime'
 import { useAuth } from '@/modules/auth/AuthProvider'
+import { INVENTORY_OVERSIGHT } from '@/config/navigation'
 import { ForbiddenPage } from '@/modules/auth/ForbiddenPage'
 
 import {
@@ -90,7 +91,7 @@ function receiptCommand(mode: ReceiptMode, fields: FormData): StockCommand {
   }
 }
 
-function ReceivingContent({ scope, canRead }: { scope: IdentityScopeRef; canRead: boolean }) {
+function ReceivingContent({ scope, canRead, canReceive }: { scope: IdentityScopeRef; canRead: boolean; canReceive: boolean }) {
   const [mode, setMode] = useState<ReceiptMode>('existing')
   const [warehouse, setWarehouse] = useState('')
   const [category, setCategory] = useState('')
@@ -99,14 +100,17 @@ function ReceivingContent({ scope, canRead }: { scope: IdentityScopeRef; canRead
   const queryClient = useQueryClient()
   const key = ['warehouse', scope.identityKey, scope.authEpoch, 'stock'] as const
   const today = getTodayIsoInZone('Africa/Kampala')
-  const warehouses = useQuery({ queryKey: [...key, 'warehouses'], queryFn: ({ signal }) => readActiveWarehouses(scope, signal), retry: false })
+  const warehouses = useQuery({
+    queryKey: [...key, 'warehouses'], queryFn: ({ signal }) => readActiveWarehouses(scope, signal),
+    enabled: canReceive, retry: false,
+  })
   const materials = useQuery({
     queryKey: [...key, 'materials'], queryFn: ({ signal }) => readMaterialOptions(scope, signal),
-    enabled: mode === 'existing', retry: false,
+    enabled: canReceive && mode === 'existing', retry: false,
   })
   const categories = useQuery({
     queryKey: [...key, 'categories'], queryFn: ({ signal }) => readCategoryOptions(scope, signal),
-    enabled: mode !== 'existing', retry: false,
+    enabled: canReceive && mode !== 'existing', retry: false,
   })
   const receipts = useQuery({
     queryKey: [...key, 'receipts'], queryFn: ({ signal }) => readRecentReceipts(scope, signal), enabled: canRead, retry: false,
@@ -122,7 +126,7 @@ function ReceivingContent({ scope, canRead }: { scope: IdentityScopeRef; canRead
 
   async function record(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!ready || unconfirmed || submitLock.current) return
+    if (!canReceive || !ready || unconfirmed || submitLock.current) return
     const form = event.currentTarget
     const fields = new FormData(form)
     submitLock.current = true
@@ -143,9 +147,10 @@ function ReceivingContent({ scope, canRead }: { scope: IdentityScopeRef; canRead
 
   return (
     <main className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
-      <PageHeader eyebrow="Inventory" title="Stock receiving" subtitle="Record a material delivery or register an individual asset." />
-      {recorded && <p role="status" className="rounded-lg bg-emerald-tint p-3 text-sm text-ink">Receipt recorded for {recorded}.</p>}
-      <section className="space-y-5 rounded-xl border border-line bg-surface p-4 sm:p-6" aria-label="New stock receipt">
+      <PageHeader eyebrow="Inventory" title={canReceive ? 'Stock receiving' : 'Receiving history'}
+        subtitle={canReceive ? 'Record a material delivery or register an individual asset.' : 'See deliveries received by the warehouse.'} />
+      {canReceive && recorded && <p role="status" className="rounded-lg bg-emerald-tint p-3 text-sm text-ink">Receipt recorded for {recorded}.</p>}
+      {canReceive && <section className="space-y-5 rounded-xl border border-line bg-surface p-4 sm:p-6" aria-label="New stock receipt">
         <div role="group" aria-label="Receipt type" className="flex flex-wrap gap-2">
           {modes.map(({ key: itemMode, label }) => (
             <Button key={itemMode} type="button" size="sm" variant={mode === itemMode ? 'primary' : 'outline'}
@@ -236,7 +241,7 @@ function ReceivingContent({ scope, canRead }: { scope: IdentityScopeRef; canRead
             <Button type="submit" loading={write.isPending} disabled={!ready || unconfirmed}>Record receipt</Button>
           </div>
         </form>
-      </section>
+      </section>}
       {canRead && <section aria-labelledby="receipts-heading" className="space-y-3">
         <h2 id="receipts-heading" className="font-display text-lg font-semibold text-ink">Recent receipts</h2>
         {receipts.isError ? (
@@ -258,8 +263,10 @@ export function ReceivingPage() {
   const scope = useProtectedIdentityScope(auth)
   if (!scope.isAuthReady || !scope.identityKey) return null
   const permissions = auth.access?.permissionKeys ?? []
-  if (!permissions.includes('inventory.receipt')) return <ForbiddenPage />
+  const canReceive = permissions.includes('inventory.receipt')
+  const canRead = permissions.includes('inventory.read')
+  if (!canReceive && !(canRead && permissions.includes(INVENTORY_OVERSIGHT))) return <ForbiddenPage />
 
   return <ReceivingContent key={JSON.stringify([scope.identityKey, scope.authEpoch])}
-    scope={scope} canRead={permissions.includes('inventory.read')} />
+    scope={scope} canRead={canRead} canReceive={canReceive} />
 }

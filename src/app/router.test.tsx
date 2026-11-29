@@ -368,6 +368,12 @@ describe('AppRouter RBAC & Navigation (DEF-01 / DEF-09 / SPA Nav)', () => {
     expect(await screen.findByRole('heading', { name: /Permission Denied/i })).toBeInTheDocument()
   })
 
+  it('opens a stock request detail for the MD with read-only inventory oversight', async () => {
+    const path = '/inventory/requests/a1100000-0000-4000-8000-000000000001'
+    renderRouter(path, ['managing_director'], ['inventory.read', 'inventory.read_all'])
+    expect(await screen.findByRole('heading', { name: 'Stock request details' })).toBeInTheDocument()
+  })
+
   it('opens a stock request notification for warehouse staff and denies unrelated employees', async () => {
     const path = '/inventory/requests/a1100000-0000-4000-8000-000000000001'
     const warehouse = renderRouter(path, ['warehouse_manager'], ['inventory.issue'])
