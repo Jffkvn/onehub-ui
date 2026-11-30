@@ -6,7 +6,7 @@ import { readServiceRequestPage, useServiceActivityWindow, useServiceOverviewCou
 import type { ServiceRequestListRow } from '@/modules/field-services/schemas/services'
 import { readInventoryOverview } from '@/modules/warehouse/catalog/catalogApi'
 import { readRouterFloatOverview } from '@/modules/warehouse/router-float/routerFloatApi'
-import { closureStats, dayLabel, fallsOnDay, previousWorkDate, readPages, workTimezone } from './workDashboardData'
+import { closureStats, dayLabel, fallsOnDay, previousWorkDate, previousWorkDateLabel, readPages, workTimezone } from './workDashboardData'
 import { QueueState, WorkDashboard, WorkIcon, type WorkQueue, workPanel } from './WorkDashboardLayout'
 import { useWorkRead, type WorkAccess } from './useWorkRead'
 
@@ -126,21 +126,21 @@ export function DirectorWorkDashboard({ scope, canOpen, hasPermission }: WorkAcc
       rows: confirmations.map(ticketRow), empty: 'The provider confirmed no tickets on ' + serviceDayLabel + '.',
     }] : []),
     ...(canReadTracker ? [{
-      key: 'construction-updates', title: 'Construction updates', context: 'Yesterday · ' + dayLabel(yesterday), load: updates,
+      key: 'construction-updates', title: 'Construction updates', context: previousWorkDateLabel(today, yesterday), load: updates,
       rows: (updates.data ?? []).map((row) => ({
         id: row.id, title: row.projects?.name ?? 'Construction project',
         detail: { endorsed: 'Endorsed', revision_requested: 'Revision requested', submitted: 'Submitted' }[row.status],
         href: '/projects/' + row.project_id + '/updates?date=' + yesterday, action: 'View tracker',
       })),
-      empty: 'No daily site updates were recorded for yesterday.',
+      empty: 'No daily site updates were recorded for ' + dayLabel(yesterday) + '.',
     }] : []),
     ...(canFloat ? [{
-      key: 'router-handover', title: 'Router pickups confirmed', context: 'Yesterday · Units still in technician float', load: routers,
+      key: 'router-handover', title: 'Router pickups confirmed', context: previousWorkDateLabel(today, yesterday) + ' · Units still in technician float', load: routers,
       rows: (routers.data?.active_float ?? []).filter((row) => fallsOnDay(row.confirmed_at, yesterday)).map((row) => ({
         id: row.custody_id, title: 'CPE Router (' + row.model_name + ')', detail: row.custodian_name + ' · ' + row.serial_number,
         href: '/inventory/router-float?serial=' + encodeURIComponent(row.serial_number),
       })),
-      empty: 'No routers currently in float were picked up yesterday.',
+      empty: 'No routers currently in float were picked up on ' + dayLabel(yesterday) + '.',
     }] : []),
   ]
 

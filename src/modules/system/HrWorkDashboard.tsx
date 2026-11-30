@@ -7,7 +7,7 @@ import { formatTimeInZone, getTodayIsoInZone } from '@/modules/attendance/lib/zo
 import type { RegisterRow } from '@/modules/attendance/schemas/attendance'
 import { leaveRpc, workspaceSchema } from '@/modules/leave/api/leave'
 import { useAdvances } from '@/modules/staff-advances/api'
-import { dayLabel, fallsOnDay, previousWorkDate, readPages, workTimezone } from './workDashboardData'
+import { dayLabel, fallsOnDay, previousCalendarDate, previousWorkDate, previousWorkDateLabel, readPages, workTimezone } from './workDashboardData'
 import { QueuePanel, QueueState, WorkDashboard, type WorkQueue, type WorkRow, workPanel } from './WorkDashboardLayout'
 import { useWorkRead, type WorkAccess } from './useWorkRead'
 
@@ -52,6 +52,7 @@ function attendanceRow(row: RegisterRow, detail?: string): WorkRow {
 export function HrWorkDashboard({ scope, canOpen }: WorkAccess) {
   const today = getTodayIsoInZone(workTimezone)
   const yesterday = previousWorkDate(today)
+  const calendarYesterday = previousCalendarDate(today)
   const canAttendance = canOpen('attendance')
   const canLeave = canOpen('leave')
   const canAdvances = canOpen('advances')
@@ -82,7 +83,7 @@ export function HrWorkDashboard({ scope, canOpen }: WorkAccess) {
   const isHistoricalDay = attendanceDay !== today
   const missedDay = isHistoricalDay ? attendanceDay : yesterday
   const attendanceContext = isHistoricalDay ? 'Latest recorded · ' + dayLabel(attendanceDay) : 'Today'
-  const missedContext = isHistoricalDay ? 'Latest recorded · ' + dayLabel(missedDay) : 'Yesterday · ' + dayLabel(missedDay)
+  const missedContext = isHistoricalDay ? 'Latest recorded · ' + dayLabel(missedDay) : previousWorkDateLabel(today, missedDay)
 
   const registerFrom = isHistoricalDay ? attendanceDay : yesterday
   const registerTo = isHistoricalDay ? attendanceDay : today
@@ -168,7 +169,7 @@ export function HrWorkDashboard({ scope, canOpen }: WorkAccess) {
       load: attendanceLoad, priority: 'warning', href: registerLink(missedDay, undefined, 'missing_clock_out'),
       rows: rows.filter((row) => row.local_date === missedDay && row.effective_state === 'missing_clock_out')
         .map((row) => attendanceRow(row, row.clock_in_at ? 'In at ' + formatTimeInZone(row.clock_in_at, row.timezone) : undefined)),
-      empty: isHistoricalDay ? 'No missed clock-outs recorded on ' + dayLabel(missedDay) + '.' : 'No missed clock-outs recorded yesterday.',
+      empty: isHistoricalDay ? 'No missed clock-outs recorded on ' + dayLabel(missedDay) + '.' : 'No missed clock-outs recorded for ' + dayLabel(missedDay) + '.',
     }
     followUps.push(missed)
   }
@@ -189,7 +190,7 @@ export function HrWorkDashboard({ scope, canOpen }: WorkAccess) {
         id: row.id, title: row.employees?.legal_name ?? 'Employee leave request',
         detail: [
           row.leave_types?.name,
-          requestAge(row.created_at, today, yesterday),
+          requestAge(row.created_at, today, calendarYesterday),
           row.leave_types?.requires_evidence
             ? row.leave_documents.length ? 'Supporting note attached' : 'Supporting note missing'
             : null,
@@ -206,7 +207,7 @@ export function HrWorkDashboard({ scope, canOpen }: WorkAccess) {
       accent: { icon: Wallet, tone: 'violet' },
       rows: (advances.data ?? []).filter((row) => row.status === 'pending').reverse().map((row) => ({
         id: row.id, title: row.employee_name,
-        detail: ['UGX ' + row.amount.toLocaleString('en-UG'), requestAge(row.submitted_at, today, yesterday)].filter(Boolean).join(' · '),
+        detail: ['UGX ' + row.amount.toLocaleString('en-UG'), requestAge(row.submitted_at, today, calendarYesterday)].filter(Boolean).join(' · '),
         href: '/finance/advances?advance=' + row.id, action: 'Review',
       })),
       empty: 'No salary advances are waiting for a decision.',

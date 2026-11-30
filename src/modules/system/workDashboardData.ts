@@ -5,11 +5,21 @@ import type { EmployeeEquipmentRequest } from '@/modules/warehouse/employee-equi
 
 export const workTimezone = 'Africa/Kampala'
 
+export function previousCalendarDate(day: string) {
+  const date = new Date(day + 'T00:00:00Z')
+  date.setUTCDate(date.getUTCDate() - 1)
+  return date.toISOString().slice(0, 10)
+}
+
 export function previousWorkDate(day: string) {
   const date = new Date(day + 'T00:00:00Z')
   date.setUTCDate(date.getUTCDate() - 1)
   if (date.getUTCDay() === 0) date.setUTCDate(date.getUTCDate() - 1)
   return date.toISOString().slice(0, 10)
+}
+
+export function previousWorkDateLabel(today: string, target: string) {
+  return (target === previousCalendarDate(today) ? 'Yesterday · ' : 'Previous workday · ') + dayLabel(target)
 }
 
 export function fallsOnDay(timestamp: string | null | undefined, day: string) {

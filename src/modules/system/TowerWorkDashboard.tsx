@@ -4,7 +4,7 @@ import { getSupabaseClient } from '@/lib/supabase/client'
 import { getTodayIsoInZone } from '@/modules/attendance/lib/zonedTime'
 import { readCashAdvances, readCashBalance } from '@/modules/project-cash/projectCashApi'
 import { stockRequestsApi } from '@/modules/warehouse/requests/requestApi'
-import { dayLabel, previousWorkDate, readPages, workTimezone } from './workDashboardData'
+import { previousCalendarDate, previousWorkDate, previousWorkDateLabel, readPages, workTimezone } from './workDashboardData'
 import { QueuePanel, WorkDashboard, type WorkQueue } from './WorkDashboardLayout'
 import { useWorkRead, type WorkAccess } from './useWorkRead'
 
@@ -18,6 +18,7 @@ type Assignment = {
 export function TowerWorkDashboard({ scope, canOpen, hasPermission }: WorkAccess) {
   const today = getTodayIsoInZone(workTimezone)
   const yesterday = previousWorkDate(today)
+  const skippedSunday = yesterday !== previousCalendarDate(today)
   const canReport = hasPermission('daily_updates.create') || hasPermission('daily_updates.read')
   const projects = useWorkRead(scope, ['tower-assignments'], canOpen('projects'), (signal, check) =>
     readPages(async (offset) => {
@@ -64,7 +65,7 @@ export function TowerWorkDashboard({ scope, canOpen, hasPermission }: WorkAccess
     empty: 'You have no current construction projects assigned.',
   })
   if (canOpen('projects') && canReport) queues.push({
-    key: 'updates-due', title: 'Daily updates due', context: 'Today and yesterday', priority: 'warning',
+    key: 'updates-due', title: 'Daily updates due', context: skippedSunday ? 'Today and previous workday' : 'Today and yesterday', priority: 'warning',
     accent: { icon: ClipboardList, tone: 'amber' },
     load: {
       isPending: projects.isPending || updates.isPending, isError: projects.isError || updates.isError,
@@ -77,7 +78,7 @@ export function TowerWorkDashboard({ scope, canOpen, hasPermission }: WorkAccess
       !updates.data?.some((update) => update.project_id === entry.project_id && update.update_date === date))
       .map((entry) => ({
         id: entry.project_id + date, title: entry.projects.name,
-        detail: date === today ? 'Today' : 'Yesterday · ' + dayLabel(date),
+        detail: date === today ? 'Today' : previousWorkDateLabel(today, date),
         href: '/projects/' + entry.project_id + '/updates?date=' + date, action: 'Open tracker',
       }))),
     empty: 'Your active sites are up to date for both days.',
