@@ -1,5 +1,6 @@
 import { CalendarCheck, CalendarDays, CalendarRange, CircleCheck, ClockAlert, ClipboardList, Info, Wallet } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { z } from 'zod'
 import { getSupabaseClient } from '@/lib/supabase/client'
 import { readAttendanceRegisterPage, useAttendanceSetupOverview } from '@/modules/attendance/api/attendance'
 import { formatTimeInZone, getTodayIsoInZone } from '@/modules/attendance/lib/zonedTime'
@@ -55,12 +56,48 @@ export function HrWorkDashboard({ scope, canOpen }: WorkAccess) {
   const canLeave = canOpen('leave')
   const canAdvances = canOpen('advances')
   const setup = useAttendanceSetupOverview(canAttendance)
-  const register = useWorkRead(scope, ['hr-attendance', yesterday, today], canAttendance, (signal, check) =>
-    readPages(async (offset) => {
+  const attendancePaused = !setup.isError && setup.data?.policy.enabled === false
+  const latestRecorded = useWorkRead(
+    scope,
+    ['hr-latest-attendance-day', today],
+    canAttendance && attendancePaused,
+    async (signal, check) => {
       check()
-      const page = await readAttendanceRegisterPage({ from: yesterday, to: today, limit: 100, offset })
-      return { rows: page.rows, total: page.total_count }
-    }, signal), 60_000)
+      const response = await getSupabaseClient()
+        .from('attendance_days')
+        .select('local_date')
+        .not('clock_in_at', 'is', null)
+        .lte('local_date', today)
+        .order('local_date', { ascending: false })
+        .limit(1)
+        .abortSignal(signal)
+        .maybeSingle()
+      check()
+      if (response.error) throw new Error('Latest attendance date could not be loaded.')
+      return z.object({ local_date: z.string() }).nullable().parse(response.data)?.local_date ?? null
+    },
+  )
+
+  const attendanceDay = attendancePaused && latestRecorded.data ? latestRecorded.data : today
+  const isHistoricalDay = attendanceDay !== today
+  const missedDay = isHistoricalDay ? attendanceDay : yesterday
+  const attendanceContext = isHistoricalDay ? 'Latest recorded · ' + dayLabel(attendanceDay) : 'Today'
+  const missedContext = isHistoricalDay ? 'Latest recorded · ' + dayLabel(missedDay) : 'Yesterday · ' + dayLabel(missedDay)
+
+  const registerFrom = isHistoricalDay ? attendanceDay : yesterday
+  const registerTo = isHistoricalDay ? attendanceDay : today
+  const register = useWorkRead(
+    scope,
+    ['hr-attendance', registerFrom, registerTo],
+    canAttendance && (!attendancePaused || !latestRecorded.isPending),
+    (signal, check) =>
+      readPages(async (offset) => {
+        check()
+        const page = await readAttendanceRegisterPage({ from: registerFrom, to: registerTo, limit: 100, offset })
+        return { rows: page.rows, total: page.total_count }
+      }, signal),
+    60_000,
+  )
 
   const leave = useWorkRead(scope, ['hr-leave', today], canLeave, async (signal, check) => {
     const db = getSupabaseClient()
@@ -96,7 +133,12 @@ export function HrWorkDashboard({ scope, canOpen }: WorkAccess) {
 
   const advances = useAdvances(scope, true, canAdvances)
   const rows = register.data ?? []
-  const todayRows = rows.filter((row) => row.local_date === today)
+  const displayRows = rows.filter((row) => row.local_date === attendanceDay)
+  const attendanceLoad = {
+    isPending: (attendancePaused && latestRecorded.isPending) || register.isPending,
+    isError: (attendancePaused && latestRecorded.isError) || register.isError,
+    refetch: () => Promise.all([latestRecorded.refetch(), register.refetch()]),
+  }
   const waitingLeave = leave.data?.waiting ?? []
   const onLeave = Array.from(new Map(leave.data?.onLeave.map((row) => [row.employee_id, row])).values())
   const queues: WorkQueue[] = []
@@ -105,27 +147,28 @@ export function HrWorkDashboard({ scope, canOpen }: WorkAccess) {
   if (canAttendance) {
     queues.push(
       {
-        key: 'clocked-in', title: 'Clocked in', context: 'Today', load: register,
+        key: 'clocked-in', title: 'Clocked in', context: attendanceContext, load: attendanceLoad,
         accent: { icon: CircleCheck, tone: 'teal' },
-        rows: todayRows.filter((row) => row.clock_in_at).map((row) =>
+        rows: displayRows.filter((row) => row.clock_in_at).map((row) =>
           attendanceRow(row, formatTimeInZone(row.clock_in_at, row.timezone))),
-        empty: 'No clock-ins recorded today.', href: registerLink(today),
+        empty: isHistoricalDay ? 'No clock-ins recorded on ' + dayLabel(attendanceDay) + '.' : 'No clock-ins recorded today.',
+        href: registerLink(attendanceDay),
       },
       {
-        key: 'late', title: 'Late arrivals', context: 'Today', load: register, priority: 'warning',
+        key: 'late', title: 'Late arrivals', context: attendanceContext, load: attendanceLoad, priority: 'warning',
         accent: { icon: ClockAlert, tone: 'amber' },
-        rows: todayRows.filter((row) => row.clock_in_at && row.punctuality === 'late').map((row) =>
+        rows: displayRows.filter((row) => row.clock_in_at && row.punctuality === 'late').map((row) =>
           attendanceRow(row, formatTimeInZone(row.clock_in_at, row.timezone))),
-        empty: 'No late arrivals recorded today.',
+        empty: isHistoricalDay ? 'No late arrivals recorded on ' + dayLabel(attendanceDay) + '.' : 'No late arrivals recorded today.',
       },
     )
     const missed: WorkQueue = {
-      key: 'missed-clock-outs', title: 'Missed clock-outs', context: 'Yesterday · ' + dayLabel(yesterday),
+      key: 'missed-clock-outs', title: 'Missed clock-outs', context: missedContext,
       accent: { icon: ClockAlert, tone: 'amber' },
-      load: register, priority: 'warning', href: registerLink(yesterday, undefined, 'missing_clock_out'),
-      rows: rows.filter((row) => row.local_date === yesterday && row.effective_state === 'missing_clock_out')
+      load: attendanceLoad, priority: 'warning', href: registerLink(missedDay, undefined, 'missing_clock_out'),
+      rows: rows.filter((row) => row.local_date === missedDay && row.effective_state === 'missing_clock_out')
         .map((row) => attendanceRow(row, row.clock_in_at ? 'In at ' + formatTimeInZone(row.clock_in_at, row.timezone) : undefined)),
-      empty: 'No missed clock-outs recorded yesterday.',
+      empty: isHistoricalDay ? 'No missed clock-outs recorded on ' + dayLabel(missedDay) + '.' : 'No missed clock-outs recorded yesterday.',
     }
     followUps.push(missed)
   }
@@ -200,10 +243,14 @@ export function HrWorkDashboard({ scope, canOpen }: WorkAccess) {
     <WorkDashboard title="People today"
       queues={queues} overviewQueues={followUps}
       action={canOpen('reports') && <Link className="text-sm font-medium text-teal-700 hover:underline dark:text-teal-300" to="/system/reports">HR reports</Link>}>
-      {canAttendance && !setup.isError && setup.data?.policy.enabled === false && (
+      {canAttendance && attendancePaused && (
         <p role="status" className="flex items-start gap-2.5 rounded-lg border border-blue/20 bg-blue-tint/60 px-4 py-3 text-sm text-soft">
           <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-blue-700 dark:text-blue-300" />
-          <span>Live clock-ins are paused. The dashboard shows attendance already recorded.</span>
+          <span>
+            {isHistoricalDay
+              ? 'Live clock-ins are paused. Showing the latest recorded attendance day (' + dayLabel(attendanceDay) + ').'
+              : 'Live clock-ins are paused. The dashboard shows attendance already recorded.'}
+          </span>
         </p>
       )}
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">

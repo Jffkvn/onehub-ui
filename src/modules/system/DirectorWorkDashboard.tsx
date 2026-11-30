@@ -4,6 +4,7 @@ import { getSupabaseClient } from '@/lib/supabase/client'
 import { getTodayIsoInZone } from '@/modules/attendance/lib/zonedTime'
 import { readServiceRequestPage, useServiceActivityWindow, useServiceOverviewCounts } from '@/modules/field-services/api/services'
 import type { ServiceRequestListRow } from '@/modules/field-services/schemas/services'
+import { readInventoryOverview } from '@/modules/warehouse/catalog/catalogApi'
 import { readRouterFloatOverview } from '@/modules/warehouse/router-float/routerFloatApi'
 import { closureStats, dayLabel, fallsOnDay, previousWorkDate, readPages, workTimezone } from './workDashboardData'
 import { QueueState, WorkDashboard, WorkIcon, type WorkQueue, workPanel } from './WorkDashboardLayout'
@@ -38,9 +39,13 @@ export function DirectorWorkDashboard({ scope, canOpen, hasPermission }: WorkAcc
   const canProjects = canOpen('projects')
   const canProjectDetails = canProjects && (hasPermission('projects.read_all') || hasPermission('projects.manage'))
   const canReadTracker = canProjects && hasPermission('daily_updates.read_all')
+  const canInventory = canOpen('inventory')
   const canFloat = canOpen('router-float')
   const activity = useServiceActivityWindow(canReadService)
   const overview = useServiceOverviewCounts(canReadService, 30_000)
+  const inventory = useWorkRead(scope, ['director-inventory-overview'], canInventory, (signal) =>
+    readInventoryOverview(scope, signal),
+  )
   const activeProjects = useWorkRead(scope, ['director-active-projects'], canProjectDetails, async (signal, check) => {
     check()
     const response = await getSupabaseClient().from('projects')
@@ -81,7 +86,9 @@ export function DirectorWorkDashboard({ scope, canOpen, hasPermission }: WorkAcc
   const routers = useWorkRead(scope, ['director-router-float'], canFloat, (signal) => readRouterFloatOverview(scope, signal))
   const queues: WorkQueue[] = []
 
-  const confirmations = (confirmed.data ?? []).filter((row) => fallsOnDay(row.provider_confirmed_at, yesterday))
+  const serviceDay = activity.data?.yesterday.fromDate ?? yesterday
+  const serviceDayLabel = activity.data?.yesterday.label ?? dayLabel(yesterday)
+  const confirmations = (confirmed.data ?? []).filter((row) => fallsOnDay(row.provider_confirmed_at, serviceDay))
   const closed = (confirmed.data ?? []).filter((row) =>
     row.provider_confirmed_at && Date.parse(row.provider_confirmed_at) < Date.parse(today + 'T00:00:00+03:00')
   )
@@ -115,8 +122,8 @@ export function DirectorWorkDashboard({ scope, canOpen, hasPermission }: WorkAcc
 
   const focusQueues: WorkQueue[] = [
     ...(canReadService ? [{
-      key: 'provider-confirmed', title: 'Provider confirmations', context: 'Yesterday · ' + dayLabel(yesterday), load: confirmed,
-      rows: confirmations.map(ticketRow), empty: 'The provider confirmed no tickets yesterday.',
+      key: 'provider-confirmed', title: 'Provider confirmations', context: 'Yesterday · ' + serviceDayLabel, load: confirmed,
+      rows: confirmations.map(ticketRow), empty: 'The provider confirmed no tickets on ' + serviceDayLabel + '.',
     }] : []),
     ...(canReadTracker ? [{
       key: 'construction-updates', title: 'Construction updates', context: 'Yesterday · ' + dayLabel(yesterday), load: updates,
@@ -141,8 +148,9 @@ export function DirectorWorkDashboard({ scope, canOpen, hasPermission }: WorkAcc
   const inFloat = routers.data?.active_float.length ?? 0
 
   return <WorkDashboard title="Operations overview" description={'Live pulse & previous workday (' + dayLabel(yesterday) + ') · Kampala'}
-    queues={queues} overviewQueues={focusQueues} queuesAfterContent
+    queues={queues} overviewQueues={focusQueues}
     action={canOpen('service-monitor') && <Link className="text-sm font-medium text-emerald-600 hover:underline" to="/services/monitor">Operations monitor</Link>}>
+    <h2 className="-mb-2 font-display text-lg font-semibold text-ink">Operational pulse</h2>
     <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
       {canReadService && <section className={workPanel} aria-label="Fixed Internet">
         <h2 className="mb-4 flex items-center gap-3 font-display text-lg font-semibold text-ink">
@@ -163,7 +171,7 @@ export function DirectorWorkDashboard({ scope, canOpen, hasPermission }: WorkAcc
             {activity.data && (
               <div className="space-y-2">
                 <div className="rounded-lg bg-blue-tint p-3">
-                  <p className="mb-2 text-xs font-medium uppercase tracking-wide text-soft">Previous workday · {activity.data.yesterday.label}</p>
+                  <p className="mb-2 text-xs font-medium uppercase tracking-wide text-soft">Yesterday · {activity.data.yesterday.label}</p>
                   <dl className="grid gap-3 sm:grid-cols-3">
                     <div><dt className="text-sm text-soft">Submitted</dt><dd className="font-display text-2xl font-semibold tabular-nums">{activity.data.yesterday.submittedCount}</dd></div>
                     <div><dt className="text-sm text-soft">Visits completed</dt><dd className="font-display text-2xl font-semibold tabular-nums">{activity.data.yesterday.visitsCompletedCount}</dd></div>
@@ -189,7 +197,7 @@ export function DirectorWorkDashboard({ scope, canOpen, hasPermission }: WorkAcc
             </p>
             {stats.withDeadline > 0 && <p className="mt-1 text-sm text-soft"><strong className="text-ink">
               {stats.onTime} of {stats.withDeadline}</strong> confirmed by deadline</p>}
-            {stats.timed > 0 && <p className="mt-1 text-xs text-muted">All provider confirmations through {dayLabel(yesterday)} · {stats.timed} timed tickets</p>}
+            {stats.timed > 0 && <p className="mt-1 text-xs text-muted">All provider confirmations through {serviceDayLabel} · {stats.timed} timed tickets</p>}
           </QueueState>
         </div>
       </section>}
@@ -214,21 +222,51 @@ export function DirectorWorkDashboard({ scope, canOpen, hasPermission }: WorkAcc
             </QueueState>}
           </div>
         </section>}
-        {canFloat && <section className={workPanel} aria-label="Warehouse router float">
-          <h2 className="mb-3 flex items-center gap-3 font-display text-lg font-semibold text-ink">
-            <WorkIcon icon={Boxes} tone="violet" /> Warehouse · Router float
-          </h2>
-          <QueueState load={routers}>
-            <Link className="text-sm font-medium text-emerald-600 hover:underline" to="?focus=router-handover">
-              {focusQueues.find((queue) => queue.key === 'router-handover')?.rows.length ?? 0} pickups on {dayLabel(yesterday)} still in float
-            </Link>
-            <p className="mt-1 text-xs text-muted">
-              {inWarehouse} {inWarehouse === 1 ? 'CPE router' : 'CPE routers'} in warehouse · {inFloat} in technician float
-            </p>
-          </QueueState>
+        {(canInventory || canFloat) && <section className={workPanel} aria-label="Warehouse">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-3 font-display text-lg font-semibold text-ink">
+              <WorkIcon icon={Boxes} tone="violet" /> Warehouse
+            </h2>
+            {canInventory && (
+              <Link to="/inventory" className="text-sm font-medium text-teal-700 hover:underline dark:text-teal-300">
+                Inventory overview
+              </Link>
+            )}
+          </div>
+          {canInventory && <QueueState load={inventory}>
+            {inventory.data && (
+              <dl className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <dt className="text-xs text-soft">Equipment available</dt>
+                  <dd>
+                    <Link to="/inventory/equipment" className="font-display text-xl font-semibold tabular-nums text-ink hover:text-emerald">
+                      {inventory.data.availableEquipment} / {inventory.data.totalEquipment}
+                    </Link>
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-soft">Consumables tracked</dt>
+                  <dd>
+                    <Link to="/inventory/consumables" className="font-display text-xl font-semibold tabular-nums text-ink hover:text-emerald">
+                      {inventory.data.consumableTypes}
+                    </Link>
+                  </dd>
+                </div>
+              </dl>
+            )}
+          </QueueState>}
+          {canFloat && <div className={canInventory ? 'mt-3 border-t border-line pt-3' : undefined}>
+            <QueueState load={routers}>
+              <Link className="text-sm font-medium text-emerald-600 hover:underline" to="?focus=router-handover">
+                {focusQueues.find((queue) => queue.key === 'router-handover')?.rows.length ?? 0} pickups on {dayLabel(yesterday)} still in float
+              </Link>
+              <p className="mt-1 text-xs text-muted">
+                {inWarehouse} {inWarehouse === 1 ? 'CPE router' : 'CPE routers'} in warehouse · {inFloat} in technician float
+              </p>
+            </QueueState>
+          </div>}
         </section>}
       </div>
     </div>
-    {queues.length > 0 && <h2 className="-mb-2 font-display text-lg font-semibold text-ink">Needs attention now</h2>}
   </WorkDashboard>
 }

@@ -113,17 +113,16 @@ export function CfoWorkDashboard({ scope, canOpen, hasPermission }: WorkAccess) 
       action: claim.status === 'pending' ? 'Review' : 'Record payment',
     }))
 
-  const payrollRows: WorkRow[] = (payroll.data ?? [])
-    .filter((run) => run.status === 'draft' || (run.status === 'approved' && !run.payment))
+  const readyToPayRuns = (payroll.data ?? []).filter((run) => run.status === 'approved' && !run.payment)
+  const draftRuns = (payroll.data ?? []).filter((run) => run.status === 'draft')
+
+  const payrollRows: WorkRow[] = readyToPayRuns
     .map((run) => ({
       id: run.id,
       title: run.periodLabel + ' · Run #' + run.runNumber,
-      detail: [
-        'UGX ' + Math.round(run.totalNet).toLocaleString('en-UG') + ' net',
-        run.status === 'draft' ? 'Draft' : 'Approved, awaiting payment',
-      ].join(' · '),
+      detail: 'UGX ' + Math.round(run.totalNet).toLocaleString('en-UG') + ' net · Approved, awaiting payment',
       href: '/finance/payroll/' + run.id,
-      action: run.status === 'draft' ? 'Review' : 'Record payment',
+      action: 'Record payment',
     }))
 
   const stockRows: WorkRow[] = (stock.data ?? [])
@@ -166,13 +165,15 @@ export function CfoWorkDashboard({ scope, canOpen, hasPermission }: WorkAccess) 
   })
   if (canPayroll) queues.push({
     key: 'payroll-action',
-    title: 'Payroll runs open',
-    context: 'Draft or awaiting payment record',
+    title: 'Payroll ready to pay',
+    context: draftRuns.length > 0
+      ? 'Approved unpaid · ' + draftRuns.length + (draftRuns.length === 1 ? ' draft in prep' : ' drafts in prep')
+      : 'Approved runs awaiting payment record',
     priority: 'warning',
     accent: { icon: Banknote, tone: 'teal' },
     load: payroll,
     rows: payrollRows,
-    empty: 'All payroll runs are settled.',
+    empty: 'No approved payroll runs are waiting for payment.',
     href: '/finance/payroll',
   })
   if (canStockApprovals) queues.push({
@@ -228,6 +229,34 @@ export function CfoWorkDashboard({ scope, canOpen, hasPermission }: WorkAccess) 
           {rightQueues.map((queue) => (
             <QueuePanel key={queue.key} queue={queue} limit={3} />
           ))}
+          {canPayroll && draftRuns.length > 0 && (
+            <section className={workPanel} aria-label="Payroll drafts in preparation">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium text-ink">
+                  {draftRuns.length} {draftRuns.length === 1 ? 'payroll draft' : 'payroll drafts'} in preparation
+                </p>
+                <Link className="text-sm font-medium text-teal-700 hover:underline dark:text-teal-300" to="/finance/payroll">
+                  View all
+                </Link>
+              </div>
+              <ul className="mt-2 divide-y divide-line">
+                {draftRuns.slice(0, 2).map((run) => (
+                  <li key={run.id} className="flex items-center justify-between gap-4 py-2 text-sm">
+                    <span className="min-w-0 truncate text-soft">
+                      {run.periodLabel} · Run #{run.runNumber} · UGX {Math.round(run.totalNet).toLocaleString('en-UG')} net
+                    </span>
+                    <Link
+                      className="shrink-0 font-medium text-teal-700 hover:underline dark:text-teal-300"
+                      to={'/finance/payroll/' + run.id}
+                      aria-label={'Open draft ' + run.periodLabel + ' Run #' + run.runNumber}
+                    >
+                      Open
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
       </div>
     </WorkDashboard>

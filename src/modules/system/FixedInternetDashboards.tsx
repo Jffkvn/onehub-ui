@@ -22,7 +22,6 @@ import {
   type ServiceActivitySummary,
 } from '@/modules/field-services/api/services'
 import {
-  ServicePriorityPill,
   ServiceStatusPill,
   ServiceTimestamp,
   UrgentFlagBadge,
@@ -316,7 +315,8 @@ export function ServiceCoordinatorDashboard({
           onRetry={() => void overview.refetch()}
         />
         <ActionCard
-          label="Open Urgent Tickets"
+          label="Urgent Escalations"
+          hint="Open field escalation flags"
           accent={{ icon: AlertTriangle, tone: (queues?.open_urgent_tickets ?? 0) > 0 ? "rose" : "blue" }}
           value={queues?.open_urgent_tickets}
           path="/services/dispatch?urgent=1"
@@ -395,7 +395,11 @@ export function ServiceCoordinatorDashboard({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs font-semibold text-ink">{row.internal_code}</span>
                       <span className="text-xs text-soft">· {SERVICE_TYPE_LABELS[row.request_type]}</span>
-                      {(row.priority === 'high' || row.priority === 'urgent') && <ServicePriorityPill priority={row.priority} />}
+                      {(row.priority === 'high' || row.priority === 'urgent') && (
+                        <StatusPill tone={row.priority === 'urgent' ? 'danger' : 'warning'} size="sm" withDot={row.priority === 'urgent'}>
+                          {row.priority === 'urgent' ? 'Urgent priority' : 'High priority'}
+                        </StatusPill>
+                      )}
                       <ServiceStatusPill status={row.status} />
                       <UrgentFlagBadge status={row.highest_urgent_status} count={row.open_urgent_count} />
                       {overdue && (
@@ -612,7 +616,11 @@ export function ServiceTechnicianDashboard({
                       · {SERVICE_TYPE_LABELS[job.request_type]}
                       {job.my_role ? (job.my_role === 'lead' ? ' · Lead' : ' · Assistant') : ''}
                     </span>
-                    {(job.priority === 'high' || job.priority === 'urgent') && <ServicePriorityPill priority={job.priority} />}
+                    {(job.priority === 'high' || job.priority === 'urgent') && (
+                      <StatusPill tone={job.priority === 'urgent' ? 'danger' : 'warning'} size="sm" withDot={job.priority === 'urgent'}>
+                        {job.priority === 'urgent' ? 'Urgent priority' : 'High priority'}
+                      </StatusPill>
+                    )}
                     {job.open_visit_id ? (
                       <StatusPill tone="success" size="sm">
                         Visit in progress

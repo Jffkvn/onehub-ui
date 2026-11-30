@@ -18,9 +18,26 @@ const mockReimbursementsList = vi.fn()
 const mockReadCashAdvances = vi.fn()
 const mockStockRequestsList = vi.fn()
 const mockSupabaseFrom = vi.fn()
+const mockUseAttendanceSetupOverview = vi.fn()
+const mockReadAttendanceRegisterPage = vi.fn()
 
 vi.mock('@/modules/auth/AuthProvider', () => ({
   useAuth: () => mockUseAuth() as unknown,
+}))
+
+vi.mock('@/modules/attendance/api/attendance', () => ({
+  useAttendanceTodayContext: () => ({ data: undefined, isError: false }),
+  useAttendanceSetupOverview: (...args: unknown[]) => mockUseAttendanceSetupOverview(...args) as unknown,
+  readAttendanceRegisterPage: (...args: unknown[]) => mockReadAttendanceRegisterPage(...args) as unknown,
+}))
+
+vi.mock('@/modules/leave/api/leave', () => ({
+  leaveRpc: vi.fn().mockResolvedValue({ requests: [], request_total: 0 }),
+  workspaceSchema: { parse: (v: unknown) => v },
+}))
+
+vi.mock('@/modules/staff-advances/api', () => ({
+  useAdvances: () => ({ data: [], isPending: false, isError: false, refetch: vi.fn() }),
 }))
 
 vi.mock('@/lib/supabase/client', () => ({
@@ -123,11 +140,18 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
     mockReimbursementsList.mockResolvedValue({ linked: true, summary: null, items: [] })
     mockReadCashAdvances.mockResolvedValue([])
     mockStockRequestsList.mockResolvedValue([])
+    mockUseAttendanceSetupOverview.mockReturnValue({
+      data: { policy: { enabled: true } },
+      isPending: false,
+      isError: false,
+    })
+    mockReadAttendanceRegisterPage.mockResolvedValue({ rows: [], total_count: 0 })
     mockSupabaseFrom.mockImplementation(() => {
       const chain = {
         select: () => chain,
         eq: () => chain,
         neq: () => chain,
+        not: () => chain,
         in: () => chain,
         lt: () => chain,
         gte: () => chain,
@@ -136,7 +160,10 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
         order: () => chain,
         limit: () => chain,
         range: () => chain,
-        abortSignal: () => Promise.resolve({ data: [], count: 0, error: null }),
+        abortSignal: () => chain,
+        maybeSingle: () => Promise.resolve({ data: null, error: null }),
+        then: (resolve: (value: { data: unknown[]; count: number; error: null }) => unknown) =>
+          Promise.resolve({ data: [], count: 0, error: null }).then(resolve),
       }
       return chain
     })
@@ -257,7 +284,7 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
         runNumber: 1,
         runType: 'regular',
         sourceRunId: null,
-        status: 'draft',
+        status: 'approved',
         reason: null,
         totalGross: 2000000,
         totalPaye: 200000,
@@ -266,6 +293,28 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
         totalWht: 0,
         totalDeductions: 300000,
         totalNet: 1700000,
+        approvedAt: '2026-11-28T10:00:00Z',
+        items: [],
+        payment: null,
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000602',
+        periodId: 'p2',
+        periodStart: '2027-01-01',
+        periodEnd: '2027-01-31',
+        periodLabel: 'January 2027',
+        runNumber: 1,
+        runType: 'regular',
+        sourceRunId: null,
+        status: 'draft',
+        reason: null,
+        totalGross: 1000000,
+        totalPaye: 100000,
+        totalNssfEmployee: 50000,
+        totalNssfEmployer: 100000,
+        totalWht: 0,
+        totalDeductions: 150000,
+        totalNet: 850000,
         approvedAt: null,
         items: [],
         payment: null,
@@ -278,11 +327,15 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
     expect(await screen.findByRole('heading', { name: 'Finance today' })).toBeInTheDocument()
     const cashCard = await screen.findByRole('link', { name: /Project cash to review/i })
     expect(cashCard).toHaveClass('bg-amber-tint')
-    expect(await screen.findByRole('link', { name: /Payroll runs open/i })).toBeInTheDocument()
+    const payrollCard = await screen.findByRole('link', { name: /Payroll ready to pay/i })
+    expect(payrollCard).toHaveTextContent('1')
+    expect(payrollCard).toHaveTextContent('1 draft in prep')
     expect(screen.queryByText('Reimbursements to settle')).not.toBeInTheDocument()
     expect(screen.queryByText('Stock approvals')).not.toBeInTheDocument()
     expect(await screen.findByText('Nakawa Tower')).toBeInTheDocument()
     expect(await screen.findByText('November 2026 · Run #1')).toBeInTheDocument()
+    expect(screen.getByText('1 payroll draft in preparation')).toBeInTheDocument()
+    expect(screen.getByText(/January 2027 · Run #1/i)).toBeInTheDocument()
   })
 
   it('keeps zero-count CFO cards neutral without warning background', async () => {
@@ -483,7 +536,7 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
       'href',
       '/services/dispatch?status=submitted',
     )
-    expect(screen.getByRole('link', { name: /Open Urgent Tickets.*1/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /Urgent Escalations.*1/i })).toHaveAttribute(
       'href',
       '/services/dispatch?urgent=1',
     )
@@ -498,8 +551,9 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
     expect(screen.queryByRole('link', { name: /Ready to Report/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Awaiting Provider Confirmation/i })).not.toBeInTheDocument()
 
-    // Overdue non-urgent in_progress ticket appears inside Needs attention now
+    // Overdue non-urgent in_progress ticket appears inside Needs attention now with explicit priority label
     expect(screen.getByText('SRV-2026-OVERDUE')).toBeInTheDocument()
+    expect(screen.getByText('High priority')).toBeInTheDocument()
     expect(screen.getByText('Check SLA')).toBeInTheDocument()
 
     await waitFor(() => {
@@ -693,16 +747,81 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
     mockUseAuth.mockReturnValue(
       makeAuth(
         'managing_director',
-        ['service_requests.read', 'service_requests.monitor', 'projects.read_all', 'daily_updates.read_all', 'router_float.read'],
+        ['service_requests.read', 'service_requests.monitor', 'projects.read_all', 'daily_updates.read_all', 'inventory.read', 'router_float.read'],
         'Joel Akello',
       ),
     )
     renderDashboard()
 
     expect(await screen.findByRole('heading', { name: 'Operations overview' })).toBeInTheDocument()
+    const queuesSection = screen.getByRole('region', { name: 'Work queues' })
+    const pulseHeading = screen.getByRole('heading', { name: 'Operational pulse' })
+    expect(queuesSection.compareDocumentPosition(pulseHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByText('On the floor now')).toBeInTheDocument()
+    expect(screen.getByText('Yesterday · 25 Nov')).toBeInTheDocument()
     expect(screen.getByText(/Last 7 days \(20 Nov – 26 Nov\):/i)).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: '1 / 1' })).toHaveAttribute('href', '/inventory/equipment')
     expect(await screen.findByText(/1 CPE router in warehouse · 0 in technician float/i)).toBeInTheDocument()
+  })
+
+  it('shows latest recorded attendance day on HR dashboard when live clock-ins are paused', async () => {
+    mockUseAttendanceSetupOverview.mockReturnValue({
+      data: { policy: { enabled: false } },
+      isPending: false,
+      isError: false,
+    })
+    mockReadAttendanceRegisterPage.mockResolvedValue({
+      total_count: 1,
+      rows: [
+        {
+          employee_id: 'emp-1',
+          employee_name: 'Grace Lule',
+          department_name: 'Projects',
+          local_date: '2026-11-26',
+          timezone: 'Africa/Kampala',
+          clock_in_at: '2026-11-26T05:10:00Z',
+          punctuality: 'on_time',
+          effective_state: 'clocked_in',
+        },
+      ],
+    })
+    mockSupabaseFrom.mockImplementation((table: string) => {
+      const makeChain = (singleData: unknown) => {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          neq: () => chain,
+          not: () => chain,
+          in: () => chain,
+          lt: () => chain,
+          gte: () => chain,
+          lte: () => chain,
+          is: () => chain,
+          order: () => chain,
+          limit: () => chain,
+          range: () => chain,
+          abortSignal: () => chain,
+          maybeSingle: () => Promise.resolve({ data: singleData, error: null }),
+          then: (resolve: (value: { data: unknown[]; count: number; error: null }) => unknown) =>
+            Promise.resolve({ data: [], count: 0, error: null }).then(resolve),
+        }
+        return chain
+      }
+      if (table === 'attendance_days') return makeChain({ local_date: '2026-11-26' })
+      return makeChain(null)
+    })
+
+    mockUseAuth.mockReturnValue(
+      makeAuth('hr_admin', ['attendance.read_all', 'attendance.manage', 'leave.manage', 'employees.read'], 'Faith Namusoke'),
+    )
+    renderDashboard()
+
+    expect(await screen.findByText(/Showing the latest recorded attendance day \(26 Nov\)/i)).toBeInTheDocument()
+    const clockedInCard = await screen.findByRole('link', { name: /Clocked in/i })
+    await waitFor(() => {
+      expect(clockedInCard).toHaveTextContent('1')
+      expect(clockedInCard).toHaveTextContent('Latest recorded · 26 Nov')
+    })
   })
 
   it('formats server activity summary labels and preserves repeat visit counts', () => {
