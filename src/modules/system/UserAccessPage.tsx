@@ -3,6 +3,7 @@ import { KeyRound, UserPlus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { ZodError } from 'zod'
 
+import { DataTable, type ColumnDef } from '@/components/patterns/DataTable'
 import { PageHeader } from '@/components/patterns/PageHeader'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
@@ -172,8 +173,88 @@ function UserAccessWorkspace({ scope, canManage, refreshSecurity }: {
     if (ownAccess) refreshSecurity()
   }
 
+  function openAccount(kind: 'edit' | 'status', account: UserAccount) {
+    setNotice('')
+    setAction({ kind, account })
+  }
+
+  const columns: ColumnDef<UserAccount>[] = [
+    {
+      key: 'account',
+      header: 'Account',
+      width: '36%',
+      accessor: (account) => (
+        <div>
+          {canManage && account.canManage ? (
+            <button
+              type="button"
+              aria-label={`Edit access for ${account.displayName}`}
+              aria-haspopup="dialog"
+              className="min-h-6 rounded-sm text-left text-sm font-semibold text-emerald-600 [overflow-wrap:anywhere] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald"
+              onClick={() => openAccount('edit', account)}
+            >
+              {account.displayName}
+            </button>
+          ) : (
+            <p className="text-sm font-semibold text-ink [overflow-wrap:anywhere]">{account.displayName}</p>
+          )}
+          {account.email && <p className="text-xs text-soft [overflow-wrap:anywhere]">{account.email}</p>}
+        </div>
+      ),
+    },
+    {
+      key: 'roles',
+      header: 'Roles',
+      accessor: (account) => (
+        <span className="text-sm">{account.roleKeys.map((role) => roleLabels[role]).join(' · ') || 'No assigned roles'}</span>
+      ),
+    },
+    {
+      key: 'employee',
+      header: 'Employee link',
+      accessor: ({ employee }) => employee ? (
+        <span className="block text-sm">
+          {employee.legalName}
+          <span className="block text-xs text-muted">{employee.employeeNumber}</span>
+        </span>
+      ) : 'Unlinked account',
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      accessor: ({ status }) => (
+        <StatusPill size="sm" tone={status === 'active' ? 'success' : 'neutral'}>
+          {status === 'active' ? 'Active' : 'Deactivated'}
+        </StatusPill>
+      ),
+    },
+  ]
+
+  if (canManage) {
+    columns.push({
+      key: 'actions',
+      header: 'Actions',
+      align: 'right',
+      accessor: (account) => {
+        if (!account.canManage) return null
+        const label = account.status === 'active' ? 'Deactivate' : 'Reactivate'
+        return (
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={`${label} ${account.displayName}`}
+            aria-haspopup="dialog"
+            onClick={() => openAccount('status', account)}
+          >
+            {label}
+          </Button>
+        )
+      },
+    })
+  }
+
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6">
       <PageHeader eyebrow="System" title="User Access & Roles" actions={canManage && (
         <Button leftIcon={<UserPlus className="h-4 w-4" />} onClick={() => { setNotice(''); setAction({ kind: 'connect' }) }}>
           Connect Auth account
@@ -200,30 +281,14 @@ function UserAccessWorkspace({ scope, canManage, refreshSecurity }: {
         </div>
       )}
       {directory.data && <section aria-label="User accounts" className="space-y-3">
-        {accounts.length === 0 && <p className={card}>No matching accounts.</p>}
-        {accounts.slice(visiblePage * pageSize, (visiblePage + 1) * pageSize).map((account) => (
-          <article key={account.profileId} className={card}>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="break-words font-display font-semibold text-ink">{account.displayName}</h2>
-                {account.email && <p className="break-all text-sm text-soft">{account.email}</p>}
-              </div>
-              <StatusPill tone={account.status === 'active' ? 'success' : 'neutral'}>{account.status === 'active' ? 'Active' : 'Deactivated'}</StatusPill>
-            </div>
-            <p className="text-sm text-ink">{account.roleKeys.map((role) => roleLabels[role]).join(' · ') || 'No assigned roles'}</p>
-            <p className="text-sm text-soft">{account.employee
-              ? account.employee.employeeNumber + ' · ' + account.employee.legalName
-              : 'Unlinked account'}</p>
-            {canManage && account.canManage && (
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" onClick={() => { setNotice(''); setAction({ kind: 'edit', account }) }}>Edit access</Button>
-                <Button size="sm" variant="outline" onClick={() => { setNotice(''); setAction({ kind: 'status', account }) }}>
-                  {account.status === 'active' ? 'Deactivate' : 'Reactivate'}
-                </Button>
-              </div>
-            )}
-          </article>
-        ))}
+        <DataTable
+          columns={columns}
+          data={accounts.slice(visiblePage * pageSize, (visiblePage + 1) * pageSize)}
+          keyExtractor={(account) => account.profileId}
+          emptyTitle="No matching accounts."
+          emptyDescription="Try a different search or status."
+          className="[&_table]:min-w-[36rem]"
+        />
         {accounts.length > pageSize && (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <Button variant="outline" disabled={visiblePage === 0} onClick={() => setPage(visiblePage - 1)}>Previous</Button>

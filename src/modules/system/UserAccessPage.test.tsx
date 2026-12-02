@@ -55,10 +55,13 @@ describe('Batch 7F User Access', () => {
       </QueryClientProvider>,
     )
 
-    const protectedAccount = (await screen.findByRole('heading', { name: 'System administrator' })).closest('article')
-    expect(protectedAccount).not.toBeNull()
-    expect(within(protectedAccount!).queryByRole('button', { name: 'Edit access' })).not.toBeInTheDocument()
-    expect(within(protectedAccount!).queryByRole('button', { name: 'Deactivate' })).not.toBeInTheDocument()
+    const table = within(await screen.findByRole('region', { name: 'User accounts' })).getByRole('table')
+    for (const name of ['Account', 'Roles', 'Employee link', 'Status']) {
+      expect(within(table).getByRole('columnheader', { name })).toBeInTheDocument()
+    }
+    const protectedAccount = within(table).getByRole('row', { name: /System administrator/ })
+    expect(within(protectedAccount).getByText('Unlinked account')).toBeInTheDocument()
+    expect(within(protectedAccount).queryByRole('button')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Connect Auth account' }))
     const form = within(screen.getByRole('dialog', { name: 'Connect an Auth account' }))
@@ -117,8 +120,13 @@ describe('Batch 7F User Access', () => {
       </QueryClientProvider>,
     )
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit access' }))
-    const form = within(screen.getByRole('dialog', { name: 'Edit access' }))
+    const table = within(await screen.findByRole('region', { name: 'User accounts' })).getByRole('table')
+    const row = within(table).getByRole('row', { name: /Test Technician/ })
+    expect(within(row).getByText('test@example.invalid')).toBeInTheDocument()
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit access for Test Technician' }))
+    const dialog = screen.getByRole('dialog', { name: 'Edit access' })
+    expect(dialog).toHaveAccessibleDescription('Test Technician')
+    const form = within(dialog)
     expect(form.getByLabelText('Employee link')).toHaveValue(employee.id)
     expect(form.getByRole('button', { name: 'Save access' })).toBeDisabled()
 
