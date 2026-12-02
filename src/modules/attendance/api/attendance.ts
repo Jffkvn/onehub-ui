@@ -112,9 +112,14 @@ export function useRetryPendingAttendanceOperation() {
         payloadWithoutRequestId: op.payload,
         retryingOperation: op,
       }),
-    onSuccess: async () => {
+    onSuccess: async (_result, op) => {
       if (latestRef.current.isAuthReady && latestRef.current.identityKey) {
-        await queryClient.invalidateQueries({ queryKey: ['attendance'] })
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['attendance'] }),
+          ...(op.operationType === 'review_early_departure'
+            ? [queryClient.invalidateQueries({ queryKey: ['notifications'] })]
+            : []),
+        ])
       }
     },
   })
@@ -436,6 +441,7 @@ function useIntentAttendanceMutation<TInput>(buildSpec: (input: TInput) => {
   rpcName: string
   payload: Record<string, unknown>
   retryingOperation?: PendingAttendanceOperation
+  refreshNotifications?: boolean
 }) {
   const queryClient = useQueryClient()
   const identityScope = useIdentityScope()
@@ -452,9 +458,14 @@ function useIntentAttendanceMutation<TInput>(buildSpec: (input: TInput) => {
         retryingOperation: spec.retryingOperation,
       })
     },
-    onSuccess: async () => {
+    onSuccess: async (_result, input) => {
       if (identityScope.latestRef.current.isAuthReady && identityScope.latestRef.current.identityKey) {
-        await queryClient.invalidateQueries({ queryKey: ['attendance'] })
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['attendance'] }),
+          ...(buildSpec(input).refreshNotifications
+            ? [queryClient.invalidateQueries({ queryKey: ['notifications'] })]
+            : []),
+        ])
       }
     },
   })
@@ -637,6 +648,30 @@ export function useDecideCorrection() {
       p_decision: input.decision,
       p_review_note: input.reviewNote,
       p_day_version: input.dayVersion,
+    },
+  }))
+}
+
+export type EarlyDepartureDecision = 'follow_up' | 'approved' | 'without_permission' | 'escalate'
+
+export function useReviewEarlyDeparture() {
+  return useIntentAttendanceMutation<{
+    dayId: string
+    clockOutAt: string
+    version: number
+    decision: EarlyDepartureDecision
+    note: string | null
+  }>((input) => ({
+    intentKey: `review:early_departure:${input.dayId}`,
+    operationType: 'review_early_departure',
+    rpcName: 'rpc_attendance_review_early_departure',
+    refreshNotifications: true,
+    payload: {
+      p_day_id: input.dayId,
+      p_clock_out_at: input.clockOutAt,
+      p_version: input.version,
+      p_decision: input.decision,
+      p_note: input.note,
     },
   }))
 }

@@ -60,12 +60,16 @@ import {
   HrCreateArrangementModal,
   WorkflowDecisionModal,
 } from '../components/AttendanceWorkflowModals'
+import { EarlyDepartureReview } from '../components/EarlyDepartureReview'
 import { AttendanceSetupSection } from '../components/AttendanceSetupSection'
 
 const REGISTER_PAGE_SIZE = 50
 
-function EarlyDeparturePill({ minutes }: { minutes?: number | null }) {
-  return minutes ? <StatusPill tone="warning" size="sm">Left early</StatusPill> : null
+function EarlyDeparturePill({ row }: { row: RegisterRow }) {
+  if (!row.early_departure_minutes) return null
+  return row.early_departure_review?.status === 'without_permission'
+    ? <StatusPill tone="warning" size="sm">Left without permission</StatusPill>
+    : <StatusPill tone="warning" size="sm">Left early</StatusPill>
 }
 
 export function AttendanceAdminPage() {
@@ -140,9 +144,13 @@ function AttendanceWorkspace({ search, linkedRecord }: {
   const linkedRegisterRow = !dismissedLinkedDay && linkedDay.success
     ? register?.rows.find((row) => row.attendance_day_id === linkedDay.data)
     : undefined
-  const selectedRegisterRow = inspectedRegisterRow ?? linkedRegisterRow ?? null
+  const currentInspectedRow = inspectedRegisterRow && register?.rows.find((row) =>
+    row.employee_id === inspectedRegisterRow.employee_id && row.local_date === inspectedRegisterRow.local_date)
+  const selectedRegisterRow = currentInspectedRow ?? linkedRegisterRow ?? null
   const setup = setupQuery.data
   const queues = queuesQuery.data
+  const pendingClockOutCorrection = queues?.corrections.find((correction) =>
+    correction.attendance_day_id === selectedRegisterRow?.attendance_day_id && correction.claimed_out_at)
   const pendingArrangements = arrangementsQuery.data?.rows ?? []
 
   const pendingTotalCount =
@@ -225,7 +233,7 @@ function AttendanceWorkspace({ search, linkedRecord }: {
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-1">
             <RecordStatePill state={row.effective_state} />
-            <EarlyDeparturePill minutes={row.early_departure_minutes} />
+            <EarlyDeparturePill row={row} />
             <PolicyProvenancePill
               policyVerified={row.policy_verified}
               recordState={row.effective_state}
@@ -372,7 +380,7 @@ function AttendanceWorkspace({ search, linkedRecord }: {
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-1">
                   <RecordStatePill state={row.effective_state} />
-                  <EarlyDeparturePill minutes={row.early_departure_minutes} />
+                  <EarlyDeparturePill row={row} />
                   <PolicyProvenancePill
                     policyVerified={row.policy_verified}
                     recordState={row.effective_state}
@@ -682,7 +690,7 @@ function AttendanceWorkspace({ search, linkedRecord }: {
           selectedRegisterRow ? (
             <div className="flex flex-wrap items-center gap-1.5">
               <RecordStatePill state={selectedRegisterRow.effective_state} />
-              <EarlyDeparturePill minutes={selectedRegisterRow.early_departure_minutes} />
+              <EarlyDeparturePill row={selectedRegisterRow} />
               <PolicyProvenancePill
                 policyVerified={selectedRegisterRow.policy_verified}
                 recordState={selectedRegisterRow.effective_state}
@@ -742,6 +750,18 @@ function AttendanceWorkspace({ search, linkedRecord }: {
                     </div>
                   ),
                 },
+                ...(selectedRegisterRow.early_departure_review ? [{
+                  title: 'Early Departure Review',
+                  content: (
+                    <EarlyDepartureReview
+                      key={`${selectedRegisterRow.attendance_day_id}:${selectedRegisterRow.clock_out_at}`}
+                      row={selectedRegisterRow}
+                      onReviewCorrection={pendingClockOutCorrection
+                        ? () => setDecisionTarget({ kind: 'correction', row: pendingClockOutCorrection })
+                        : undefined}
+                    />
+                  ),
+                }] : []),
                 {
                   title: 'Review & Extra Time',
                   content: (
@@ -750,7 +770,7 @@ function AttendanceWorkspace({ search, linkedRecord }: {
                         <WorkflowStatusPill status={selectedRegisterRow.review_status} />
                         <WorkflowStatusPill status={selectedRegisterRow.explanation_status} />
                       </div>
-                      {selectedRegisterRow.early_departure_minutes && (
+                      {selectedRegisterRow.early_departure_minutes && !selectedRegisterRow.early_departure_review && (
                         <p className="text-amber font-medium">
                           Clocked out {formatMinutesDuration(selectedRegisterRow.early_departure_minutes)} before the shift ended.
                         </p>

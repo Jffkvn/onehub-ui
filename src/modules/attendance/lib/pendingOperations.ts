@@ -33,6 +33,7 @@ export type PendingAttendanceOperationType =
   | 'submit_arrangement'
   | 'cancel_arrangement'
   | 'decide_correction'
+  | 'review_early_departure'
   | 'hr_correct_day'
   | 'decide_explanation'
   | 'decide_arrangement'
@@ -80,6 +81,8 @@ export function formatOperationTypeLabel(opType: PendingAttendanceOperationType)
       return 'Submit Work Arrangement'
     case 'cancel_arrangement':
       return 'Cancel Work Arrangement'
+    case 'review_early_departure':
+      return 'Review Early Departure'
     case 'decide_correction':
       return 'Review Correction Request'
     case 'hr_correct_day':

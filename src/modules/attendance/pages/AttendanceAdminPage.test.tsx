@@ -251,7 +251,7 @@ describe('AttendanceAdminPage Role Scope & Privacy Boundaries', () => {
     expect(next).toBeDisabled()
   })
 
-  it('opens the early clock-out record from the notification link', async () => {
+  it('lets the assigned manager approve an early clock-out from its notification', async () => {
     const dayId = 'a1000000-0000-4000-8000-000000000011'
     const employeeId = 'a1000000-0000-4000-8000-000000000012'
     const date = '2026-01-05'
@@ -263,7 +263,19 @@ describe('AttendanceAdminPage Role Scope & Privacy Boundaries', () => {
       local_date: date,
       early_departure_minutes: 42,
     }
+    const earlyReview = { status: 'follow_up', version: 0, can_escalate: true, escalated: false }
+    Object.assign(register.rows[0], { early_departure_review: earlyReview })
     mockRpc.mockImplementation((fn: unknown) => {
+      if (fn === 'rpc_attendance_review_early_departure') {
+        Object.assign(register.rows[0], {
+          early_departure_review: { ...earlyReview, status: 'approved', version: 1, can_escalate: false },
+          early_departure_minutes: null,
+        })
+        return Promise.resolve({ data: {
+          request_id: 'request-early', operation_type: 'attendance_review_early_departure', replayed: false,
+          result: { status: 'approved' },
+        }, error: null })
+      }
       if (fn === 'rpc_attendance_get_register') return Promise.resolve({ data: register, error: null })
       if (fn === 'rpc_attendance_get_setup_overview') return Promise.resolve({ data: buildSetup(false), error: null })
       if (fn === 'rpc_attendance_list_review_queues') return Promise.resolve({ data: buildQueues(false), error: null })
@@ -280,6 +292,16 @@ describe('AttendanceAdminPage Role Scope & Privacy Boundaries', () => {
       p_from: date,
       p_to: date,
       p_employee_id: employeeId,
+    }))
+    fireEvent.click(within(details).getByRole('button', { name: 'Mark as approved' }))
+    const confirmation = await screen.findByRole('dialog', { name: 'Mark as approved' })
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Save decision' }))
+    expect(await within(details).findByText('Early departure approved')).toBeInTheDocument()
+    expect(within(details).queryByText('Left early')).not.toBeInTheDocument()
+    expect(mockRpc).toHaveBeenCalledWith('rpc_attendance_review_early_departure', expect.objectContaining({
+      p_day_id: dayId,
+      p_decision: 'approved',
+      p_version: 0,
     }))
   })
 
