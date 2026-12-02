@@ -9,7 +9,9 @@ import { getSupabaseClient } from '@/lib/supabase/client'
 
 export const ROUTER_FLOAT_CAP = 5
 
-const floatStateSchema = z.enum(['pending_handover', 'with_technician', 'faulty_to_return'])
+const floatStateSchema = z.enum([
+  'pending_handover', 'with_technician', 'faulty_to_return', 'transfer_pending', 'collected_for_return',
+])
 
 export const routerTechnicianSchema = z.object({
   profile_id: z.string().uuid(),
@@ -53,6 +55,7 @@ export const routerFloatOverviewSchema = z.object({
   technicians: z.array(routerTechnicianSchema),
   available_routers: z.array(availableRouterSchema),
   active_float: z.array(activeFloatRouterSchema),
+  collected_returns: z.array(activeFloatRouterSchema).default([]),
 })
 
 export const myFloatItemSchema = z.object({
@@ -90,6 +93,7 @@ export const serviceRequestRouterSchema = z.object({
   installed_service_visit_id: z.string().uuid().nullable(),
   installed_site_name: z.string().nullable(),
   installed_area_label: z.string().nullable(),
+  removed_at: z.string().nullish(),
 })
 
 export const receiveRouterBatchResultSchema = z.object({
@@ -694,4 +698,83 @@ export async function checkExistingRouterIdentifiers(
     throw mapRpcError(response.error, 'Could not verify existing inventory serials.')
   }
   return existingRouterIdentifiersSchema.parse(response.data)
+}
+
+const fieldTransferSchema = z.object({
+  id: z.string().uuid(),
+  direction: z.enum(['incoming', 'outgoing']),
+  other_name: z.string(),
+  serial_number: z.string(),
+  model_name: z.string(),
+})
+
+const routerTransfersSchema = z.object({
+  recipients: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
+  pending: z.array(fieldTransferSchema),
+})
+
+export type FieldRouterTransfer = z.infer<typeof fieldTransferSchema>
+export type FieldRouterRecipient = z.infer<typeof routerTransfersSchema>['recipients'][number]
+export type FieldRouterTransferAction = 'accept' | 'cancel' | 'decline'
+
+export async function readMyRouterTransfers(scope: IdentityScopeRef, signal: AbortSignal) {
+  const check = currentSession(scope)
+  check(signal)
+  const response = await getSupabaseClient().rpc('rpc_list_my_router_transfers').abortSignal(signal)
+  check(signal)
+  if (response.error) throw mapRpcError(response.error, 'Could not load field handovers.')
+  return routerTransfersSchema.parse(response.data)
+}
+
+export async function offerRouterTransfer(
+  scope: IdentityScopeRef,
+  input: { operationId: string; custodyId: string; recipientId: string },
+) {
+  const check = currentSession(scope)
+  check()
+  const { error } = await getSupabaseClient().rpc('rpc_offer_router_transfer', {
+    p_operation_id: input.operationId,
+    p_custody_id: input.custodyId,
+    p_recipient_id: input.recipientId,
+  })
+  check()
+  if (error) throw mapRpcError(error, 'Could not offer the router handover.')
+}
+
+export async function resolveRouterTransfer(
+  scope: IdentityScopeRef,
+  transferId: string,
+  action: FieldRouterTransferAction,
+) {
+  const check = currentSession(scope)
+  check()
+  const { error } = await getSupabaseClient().rpc('rpc_resolve_router_transfer', {
+    p_transfer_id: transferId,
+    p_action: action,
+  })
+  check()
+  if (error) throw mapRpcError(error, 'Could not update the router handover.')
+}
+
+export async function recordRouterSwap(
+  scope: IdentityScopeRef,
+  input: {
+    operationId: string
+    serviceRequestId: string
+    serviceVisitId: string
+    removedSerial: string
+    replacementAssetId: string
+  },
+) {
+  const check = currentSession(scope)
+  check()
+  const { error } = await getSupabaseClient().rpc('rpc_record_router_swap', {
+    p_operation_id: input.operationId,
+    p_service_request_id: input.serviceRequestId,
+    p_service_visit_id: input.serviceVisitId,
+    p_removed_serial: input.removedSerial.trim(),
+    p_replacement_asset_id: input.replacementAssetId,
+  })
+  check()
+  if (error) throw mapRpcError(error, 'Could not record the router swap.')
 }

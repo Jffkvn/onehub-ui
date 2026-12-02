@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Router } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { routerName } from './routerName'
 import { Button } from '@/components/ui/Button'
-import { FieldError } from '@/components/ui/Input'
+import { Dialog } from '@/components/ui/Dialog'
+import { FieldError, FormGroup, Input } from '@/components/ui/Input'
 import { StatusPill } from '@/components/ui/StatusPill'
 import { useToast } from '@/components/ui/Toast'
-import { extractErrorMessage, isAbortError, useProtectedIdentityScope } from '@/lib/idempotency/pendingOperations'
+import { createUuidV4, extractErrorMessage, isAbortError, useProtectedIdentityScope } from '@/lib/idempotency/pendingOperations'
 import { ServiceTimestamp } from '@/modules/field-services/components/ServiceBadges'
 import type { ServiceRequestStatus } from '@/modules/field-services/schemas/services'
 import { useAuth } from '@/modules/auth/AuthProvider'
@@ -16,6 +17,7 @@ import {
   installRouterOnServiceRequest,
   listServiceRequestRouters,
   readMyRouterFloat,
+  recordRouterSwap,
 } from './routerFloatApi'
 
 const selectClass =
@@ -38,6 +40,10 @@ export function ServiceRequestRoutersPanel({
   const queryClient = useQueryClient()
   const [selectedAssetId, setSelectedAssetId] = useState('')
   const [installError, setInstallError] = useState<string>()
+  const [showSwap, setShowSwap] = useState(false)
+  const [removedSerial, setRemovedSerial] = useState('')
+  const [replacementId, setReplacementId] = useState('')
+  const swapAttempt = useRef<{ fingerprint: string; id: string } | null>(null)
 
   const canInstallNow =
     isActiveCrewMember && ['assigned', 'in_progress', 'follow_up_required'].includes(status)
@@ -74,8 +80,22 @@ export function ServiceRequestRoutersPanel({
     },
   })
 
+  const swapMutation = useMutation({
+    mutationFn: (input: Parameters<typeof recordRouterSwap>[1]) => recordRouterSwap(scope, input),
+    onSuccess: () => {
+      setShowSwap(false)
+      setRemovedSerial('')
+      setReplacementId('')
+      setSelectedAssetId('')
+      swapAttempt.current = null
+      void queryClient.invalidateQueries({ queryKey: ['warehouse'] })
+      toast('Swap recorded. Return the removed router to the depot.', { tone: 'success' })
+    },
+  })
+
+  const canSwap = canInstallNow && Boolean(openVisitId)
   const installedRouters = installedQuery.data ?? []
-  const installedModels = [...new Set(installedRouters.map((router) => router.model_name.trim()).filter(Boolean))]
+  const installedModels = [...new Set(installedRouters.filter((router) => !router.removed_at).map((router) => router.model_name.trim()).filter(Boolean))]
   const confirmedFloat =
     myFloatQuery.data?.items.filter((item) => item.float_state === 'with_technician') ?? []
 
@@ -120,8 +140,17 @@ export function ServiceRequestRoutersPanel({
                 </p>
               </div>
               <div className="text-right text-muted">
-                <p>Installed by {router.installed_by_name ?? 'Technician'}</p>
-                <ServiceTimestamp value={router.installed_at} />
+                {router.removed_at ? (
+                  <>
+                    <StatusPill tone="warning" withDot={false}>Removed in swap</StatusPill>
+                    <ServiceTimestamp value={router.removed_at} />
+                  </>
+                ) : (
+                  <>
+                    <p>Installed by {router.installed_by_name ?? 'Technician'}</p>
+                    <ServiceTimestamp value={router.installed_at} />
+                  </>
+                )}
               </div>
             </li>
           ))}
@@ -130,7 +159,15 @@ export function ServiceRequestRoutersPanel({
 
       {canInstallNow && (
         <div className="border-t border-line pt-4 space-y-2.5">
-          <p className="text-xs font-semibold text-ink">Install router from your confirmed float</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-ink">Install router from your confirmed float</p>
+            {canSwap && confirmedFloat.length > 0 && (
+              <Button type="button" variant="outline" size="sm" disabled={installMutation.isPending}
+                onClick={() => { swapMutation.reset(); setShowSwap(true) }}>
+                Record customer swap
+              </Button>
+            )}
+          </div>
           {confirmedFloat.length === 0 ? (
             <p className="text-xs text-muted">
               You have no confirmed routers ready to install. Pick up routers at the warehouse and tap Confirm Received on My Router Float.
@@ -170,6 +207,53 @@ export function ServiceRequestRoutersPanel({
           )}
           <FieldError error={installError} />
         </div>
+      )}
+      {showSwap && canSwap && openVisitId && (
+        <Dialog open title="Record customer swap"
+          description="Read the serial on the router removed at the site and select the router you installed in its place."
+          onOpenChange={(open) => { if (!open && !swapMutation.isPending) setShowSwap(false) }}>
+          <form className="space-y-4" onSubmit={(event) => {
+            event.preventDefault()
+            const serial = removedSerial.trim()
+            if (!serial || !replacementId || swapMutation.isPending) return
+            const fingerprint = JSON.stringify([scope.identityKey, scope.authEpoch, serviceRequestId, openVisitId, serial.toUpperCase(), replacementId])
+            if (swapAttempt.current?.fingerprint !== fingerprint) {
+              swapAttempt.current = { fingerprint, id: createUuidV4() }
+            }
+            swapMutation.mutate({
+              operationId: swapAttempt.current.id,
+              serviceRequestId,
+              serviceVisitId: openVisitId,
+              removedSerial: serial,
+              replacementAssetId: replacementId,
+            })
+          }}>
+            <FormGroup label="Removed router serial" htmlFor="removed-router-serial" required
+              hint="If the label is unreadable, ask Warehouse to identify the router before recording the swap.">
+              <Input id="removed-router-serial" value={removedSerial} maxLength={200} required
+                autoCapitalize="characters" spellCheck={false} disabled={swapMutation.isPending}
+                onChange={(event) => setRemovedSerial(event.target.value)} />
+            </FormGroup>
+            <FormGroup label="Replacement router" htmlFor="swap-replacement-router" required>
+              <select id="swap-replacement-router" required className={selectClass} value={replacementId}
+                disabled={swapMutation.isPending} onChange={(event) => setReplacementId(event.target.value)}>
+                <option value="">Choose a ready router</option>
+                {confirmedFloat.map((item) => (
+                  <option key={item.equipment_asset_id} value={item.equipment_asset_id}>
+                    {routerName(item.model_name)} · {item.serial_number}
+                  </option>
+                ))}
+              </select>
+            </FormGroup>
+            <FieldError error={swapMutation.isError && !isAbortError(swapMutation.error) ? extractErrorMessage(swapMutation.error) : undefined} />
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" disabled={swapMutation.isPending} onClick={() => setShowSwap(false)}>Close</Button>
+              <Button type="submit" loading={swapMutation.isPending} disabled={!removedSerial.trim() || !replacementId}>
+                Save router swap
+              </Button>
+            </div>
+          </form>
+        </Dialog>
       )}
     </section>
   )

@@ -481,6 +481,55 @@ describe('Technician MyRouterFloatPage & ServiceRequestRoutersPanel', () => {
     )
   })
 
+  it('asks the receiving technician to confirm the serial before taking custody', async () => {
+    mocks.rpc.mockImplementation((name: string) => {
+      if (name === 'rpc_list_my_router_transfers') return rpcResult({
+        recipients: [],
+        pending: [{ id: custodyReady, direction: 'incoming', other_name: 'Field Tech One', serial_number: 'HAND-02', model_name: 'Huawei HG8245H5' }],
+      })
+      if (name === 'rpc_resolve_router_transfer') return rpcResult('accepted')
+      return rpcResult({ cap: 5, pending_count: 0, confirmed_count: 0, faulty_count: 0, active_total: 0, remaining_slots: 5, items: [] })
+    })
+
+    mountWithProviders(<MyRouterFloatPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm field receipt' }))
+    const dialog = screen.getByRole('dialog', { name: 'Confirm field router receipt' })
+    expect(within(dialog).getByText(/HAND-02/)).toBeInTheDocument()
+    expect(mocks.rpc).not.toHaveBeenCalledWith('rpc_resolve_router_transfer', expect.anything())
+    fireEvent.click(within(dialog).getByRole('button', { name: 'I received this router' }))
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith('rpc_resolve_router_transfer', {
+      p_transfer_id: custodyReady,
+      p_action: 'accept',
+    }))
+  })
+
+  it('records a replacement and the removed serial together on an active visit', async () => {
+    mocks.rpc.mockImplementation((name: string) => {
+      if (name === 'rpc_list_service_request_routers') return rpcResult([])
+      if (name === 'rpc_record_router_swap') return rpcResult(custodyReady)
+      return rpcResult({
+        cap: 5, pending_count: 0, confirmed_count: 1, faulty_count: 0, active_total: 1, remaining_slots: 4,
+        items: [{
+          custody_id: custodyReady, equipment_asset_id: assetReady, model_name: 'Huawei HG8245H5',
+          serial_number: 'READY-02', mac_address: null, float_state: 'with_technician', warehouse_name: 'HQ Depot',
+          issued_at: '2026-11-24T07:00:00Z', confirmed_at: '2026-11-24T07:05:00Z',
+          faulty_reported_at: null, faulty_notes: null,
+        }],
+      })
+    })
+
+    mountWithProviders(<ServiceRequestRoutersPanel serviceRequestId={reqId} status="in_progress" openVisitId={visitId} isActiveCrewMember />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Record customer swap' }))
+    const dialog = screen.getByRole('dialog', { name: 'Record customer swap' })
+    fireEvent.change(within(dialog).getByLabelText(/removed router serial/i), { target: { value: ' OLD-01 ' } })
+    fireEvent.change(within(dialog).getByLabelText(/replacement router/i), { target: { value: assetReady } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save router swap' }))
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith('rpc_record_router_swap', {
+      p_operation_id: expect.any(String) as unknown, p_service_request_id: reqId, p_service_visit_id: visitId,
+      p_removed_serial: 'OLD-01', p_replacement_asset_id: assetReady,
+    }))
+  })
+
   it.each([
     { models: [], heading: 'Installed CPE Routers' },
     {

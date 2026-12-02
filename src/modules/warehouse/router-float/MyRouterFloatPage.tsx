@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Clock, Router, Wrench } from 'lucide-react
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 
+import { FieldRouterHandovers } from './FieldRouterHandovers'
 import { routerName } from './routerName'
 import { EmptyState } from '@/components/patterns/EmptyState'
 import { KpiCard } from '@/components/patterns/KpiCard'
@@ -129,6 +130,8 @@ export function MyRouterFloatPage() {
   const confirmedItems = data?.items.filter((i) => i.float_state === 'with_technician') ?? []
   const faultyItems = data?.items.filter((i) => i.float_state === 'faulty_to_return') ?? []
 
+  const collectedItems = data?.items.filter((item) => item.float_state === 'collected_for_return') ?? []
+
   return (
     <main className="mx-auto max-w-4xl space-y-6">
       <PageHeader
@@ -161,6 +164,22 @@ export function MyRouterFloatPage() {
             <KpiCard title="Ready to install" value={String(data.confirmed_count)} icon={<CheckCircle2 size={18} />} tone="emerald" />
             <KpiCard title="Faulty to return" value={String(data.faulty_count)} icon={<AlertTriangle size={18} />} tone="rose" />
           </div>
+
+          <FieldRouterHandovers key={`${scope.identityKey}:${scope.authEpoch}`} scope={scope} readyRouters={confirmedItems} />
+
+          {collectedItems.length > 0 && (
+            <section className="space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5">
+              <h2 className="font-display text-base font-semibold text-ink">Customer routers to return</h2>
+              <ul className="divide-y divide-line">
+                {collectedItems.map((item) => (
+                  <li key={item.custody_id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                    <p className="text-sm text-ink">{routerName(item.model_name)} · {item.serial_number}</p>
+                    <StatusPill tone="warning">Return to {item.warehouse_name}</StatusPill>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {data.items.length === 0 && (
             <EmptyState

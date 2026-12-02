@@ -44,6 +44,8 @@ const floatStateMeta: Record<ActiveFloatRouter['float_state'], { label: string; 
   pending_handover: { label: 'Pending pickup', tone: 'warning' },
   with_technician: { label: 'With tech', tone: 'info' },
   faulty_to_return: { label: 'Faulty to return', tone: 'danger' },
+  transfer_pending: { label: 'Field handover pending', tone: 'warning' },
+  collected_for_return: { label: 'Customer return due', tone: 'warning' },
 }
 
 function createEmptyRow(): RouterDraftRow {
@@ -71,16 +73,17 @@ function RouterReturnDialog({
   onCompleted: (message: string) => void
 }) {
   const queryClient = useQueryClient()
-  const isReportedFaulty = item.float_state === 'faulty_to_return'
+  const isCustomerReturn = item.float_state === 'collected_for_return'
+  const requiresQuarantine = isCustomerReturn || item.float_state === 'faulty_to_return'
   const [warehouseId, setWarehouseId] = useState(item.warehouse_id)
   const [condition, setCondition] = useState<'damaged' | 'good'>(
-    isReportedFaulty ? 'damaged' : 'good',
+    requiresQuarantine ? 'damaged' : 'good',
   )
   const [notes, setNotes] = useState('')
   const [error, setError] = useState<string>()
 
-  const effectiveCondition: 'damaged' | 'good' = isReportedFaulty ? 'damaged' : condition
-  const requiresInspectionNote = isReportedFaulty || effectiveCondition === 'damaged'
+  const effectiveCondition: 'damaged' | 'good' = requiresQuarantine ? 'damaged' : condition
+  const requiresInspectionNote = requiresQuarantine || effectiveCondition === 'damaged'
   const inspectionNoteValid = !requiresInspectionNote || notes.trim().length >= 3
 
   const mutation = useMutation({
@@ -93,7 +96,8 @@ function RouterReturnDialog({
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['warehouse'] })
-      onCompleted(`Confirmed return for ${item.serial_number} (${effectiveCondition === 'damaged' ? 'Faulty or damaged (quarantine)' : 'Good'}).`)
+      const receipt = effectiveCondition === 'damaged' ? 'received into quarantine' : 'returned to stock'
+      onCompleted(`Router ${item.serial_number} ${receipt}.`)
     },
     onError: (err) => {
       if (!isAbortError(err)) setError(extractErrorMessage(err))
@@ -131,17 +135,17 @@ function RouterReturnDialog({
           label="Return condition"
           htmlFor="router-return-condition"
           required
-          hint={isReportedFaulty ? 'Reported faulty CPE routers must go into quarantine.' : undefined}
+          hint={requiresQuarantine ? 'Receive this router into quarantine for inspection.' : undefined}
         >
           <select
             id="router-return-condition"
             className={selectClass}
             value={effectiveCondition}
-            disabled={mutation.isPending || isReportedFaulty}
+            disabled={mutation.isPending || requiresQuarantine}
             onChange={(e) => setCondition(e.target.value as 'damaged' | 'good')}
           >
-            <option value="damaged">Faulty or damaged (quarantine)</option>
-            {!isReportedFaulty && (
+            <option value="damaged">{isCustomerReturn ? 'Customer return (quarantine)' : 'Faulty or damaged (quarantine)'}</option>
+            {!requiresQuarantine && (
               <option value="good">Good (back to available depot stock)</option>
             )}
           </select>
@@ -273,13 +277,13 @@ function FloatIssuancePanel({
 
   const filteredActive = useMemo(() => {
     const term = activeSearch.trim().toLowerCase()
-    return (overview?.active_float ?? []).filter((row) => {
+    return [...(overview?.active_float ?? []), ...(overview?.collected_returns ?? [])].filter((row) => {
       if (stateFilter !== 'all' && row.float_state !== stateFilter) return false
       if (!term) return true
       return [row.model_name, row.serial_number, row.mac_address, row.custodian_name]
         .some((v) => v?.toLowerCase().includes(term))
     })
-  }, [overview?.active_float, stateFilter, activeSearch])
+  }, [overview?.active_float, overview?.collected_returns, stateFilter, activeSearch])
 
   function toggleRouter(id: string) {
     setActionError(undefined)
@@ -327,7 +331,7 @@ function FloatIssuancePanel({
               Technician float allowance (Cap {cap})
             </h2>
             <p className="text-xs text-muted">
-              Includes confirmed units, unconfirmed counter handovers, and faulty float units awaiting depot return.
+              Includes ready units, pending handovers and faulty float units awaiting depot return.
             </p>
           </div>
         </div>
@@ -519,6 +523,8 @@ function FloatIssuancePanel({
               <option value="pending_handover">Pending pickup</option>
               <option value="with_technician">With technician</option>
               <option value="faulty_to_return">Faulty to return</option>
+              <option value="transfer_pending">Field handover pending</option>
+              <option value="collected_for_return">Customer return due</option>
             </select>
           </div>
         </div>
@@ -572,6 +578,8 @@ function FloatIssuancePanel({
                             >
                               Cancel handover
                             </Button>
+                          ) : row.float_state === 'transfer_pending' ? (
+                            <span className="text-xs text-muted">Awaiting receipt</span>
                           ) : (
                             <Button
                               type="button"
