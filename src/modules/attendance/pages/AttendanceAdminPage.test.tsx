@@ -1,6 +1,6 @@
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@/components/ui/Toast'
 import {
@@ -190,7 +190,7 @@ function buildArrangements(): ArrangementsListResponse {
   }
 }
 
-function renderAdmin(roleKey: 'managing_director' | 'project_manager' | 'hr_admin', perms: string[], search = '') {
+function renderAdmin(roleKey: 'managing_director' | 'project_manager' | 'hr_admin', perms: string[], routeSuffix = '') {
   mockUseAuth.mockReturnValue({
     status: 'authenticated',
     session: { userId: `profile-${roleKey}`, email: `${roleKey}@example.com` },
@@ -211,9 +211,12 @@ function renderAdmin(roleKey: 'managing_director' | 'project_manager' | 'hr_admi
   })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/people/attendance' + search]}>
+      <MemoryRouter initialEntries={['/people/attendance' + routeSuffix]}>
         <ToastProvider>
-          <AttendanceAdminPage />
+          <Routes>
+            <Route path="/people/attendance" element={<AttendanceAdminPage />} />
+            <Route path="/people/attendance/records/:date/:employeeId/:dayId" element={<AttendanceAdminPage />} />
+          </Routes>
         </ToastProvider>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -246,6 +249,38 @@ describe('AttendanceAdminPage Role Scope & Privacy Boundaries', () => {
       p_from: '2026-01-05', p_to: '2026-01-09', p_department_id: department, p_limit: 50, p_offset: 50,
     }))
     expect(next).toBeDisabled()
+  })
+
+  it('opens the early clock-out record from the notification link', async () => {
+    const dayId = 'a1000000-0000-4000-8000-000000000011'
+    const employeeId = 'a1000000-0000-4000-8000-000000000012'
+    const date = '2026-01-05'
+    const register = buildRegister()
+    register.rows[0] = {
+      ...register.rows[0],
+      attendance_day_id: dayId,
+      employee_id: employeeId,
+      local_date: date,
+      early_departure_minutes: 42,
+    }
+    mockRpc.mockImplementation((fn: unknown) => {
+      if (fn === 'rpc_attendance_get_register') return Promise.resolve({ data: register, error: null })
+      if (fn === 'rpc_attendance_get_setup_overview') return Promise.resolve({ data: buildSetup(false), error: null })
+      if (fn === 'rpc_attendance_list_review_queues') return Promise.resolve({ data: buildQueues(false), error: null })
+      if (fn === 'rpc_attendance_list_arrangements') return Promise.resolve({ data: buildArrangements(), error: null })
+      return Promise.resolve({ data: null, error: null })
+    })
+
+    renderAdmin('project_manager', ['attendance.team_review'], `/records/${date}/${employeeId}/${dayId}`)
+
+    const details = await screen.findByRole('dialog', { name: 'Alice Field' })
+    expect(within(details).getByText('Left early')).toBeInTheDocument()
+    expect(within(details).getByText(/Clocked out 42m before the shift ended/)).toBeInTheDocument()
+    expect(mockRpc).toHaveBeenCalledWith('rpc_attendance_get_register', expect.objectContaining({
+      p_from: date,
+      p_to: date,
+      p_employee_id: employeeId,
+    }))
   })
 
   it('keeps Managing Director strictly read-only with zero setup, approval, or raw GPS controls', async () => {

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { z } from 'zod'
 import {
   AlertTriangle,
@@ -21,6 +21,7 @@ import { EmptyState } from '@/components/patterns/EmptyState'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
+import { StatusPill } from '@/components/ui/StatusPill'
 import { Tabs } from '@/components/ui/Wrappers'
 import { useHasPermission } from '@/modules/auth/AuthProvider'
 import {
@@ -63,16 +64,34 @@ import { AttendanceSetupSection } from '../components/AttendanceSetupSection'
 
 const REGISTER_PAGE_SIZE = 50
 
+function EarlyDeparturePill({ minutes }: { minutes?: number | null }) {
+  return minutes ? <StatusPill tone="warning" size="sm">Left early</StatusPill> : null
+}
+
 export function AttendanceAdminPage() {
+  const [search] = useSearchParams()
+  const { date, employeeId, dayId } = useParams()
+  return (
+    <AttendanceWorkspace
+      key={JSON.stringify([date, employeeId, dayId, search.toString()])}
+      search={search}
+      linkedRecord={date && employeeId && dayId ? { date, employeeId, dayId } : undefined}
+    />
+  )
+}
+
+function AttendanceWorkspace({ search, linkedRecord }: {
+  search: URLSearchParams
+  linkedRecord?: { date: string; employeeId: string; dayId: string }
+}) {
   const canManage = useHasPermission('attendance.manage')
   const canReadAll = useHasPermission('attendance.read_all')
   const canTeamReview = useHasPermission('attendance.team_review')
   const canApproveQueues = canManage || canTeamReview
 
   const todayIso = getTodayIsoInZone('Africa/Kampala')
-  const [search] = useSearchParams()
-  const from = z.string().date().safeParse(search.get('from'))
-  const to = z.string().date().safeParse(search.get('to'))
+  const from = z.string().date().safeParse(linkedRecord?.date ?? search.get('from'))
+  const to = z.string().date().safeParse(linkedRecord?.date ?? search.get('to'))
   const rangeIsValid = from.success && to.success && from.data <= to.data && to.data <= todayIso
     && Date.parse(to.data) - Date.parse(from.data) <= 89 * 86_400_000
   const department = z.string().uuid().safeParse(search.get('department'))
@@ -80,12 +99,14 @@ export function AttendanceAdminPage() {
   const [toDate, setToDate] = useState(() => rangeIsValid ? to.data : todayIso)
   const [departmentId, setDepartmentId] = useState(() => department.success ? department.data : '')
   const [statusFilter, setStatusFilter] = useState(() => search.get('status') === 'missing_clock_out' ? 'missing_clock_out' : '')
-  const employee = z.string().uuid().safeParse(search.get('employee'))
+  const employee = z.string().uuid().safeParse(linkedRecord?.employeeId ?? search.get('employee'))
+  const linkedDay = z.string().uuid().safeParse(linkedRecord?.dayId)
   const [registerPage, setRegisterPage] = useState(0)
   const [activeTab, setActiveTab] = useState<string>('register')
 
   // Slide-over & modal targets
-  const [selectedRegisterRow, setSelectedRegisterRow] = useState<RegisterRow | null>(null)
+  const [inspectedRegisterRow, setSelectedRegisterRow] = useState<RegisterRow | null>(null)
+  const [dismissedLinkedDay, setDismissedLinkedDay] = useState(false)
   const [hrCorrectionTarget, setHrCorrectionTarget] = useState<RegisterRow | null>(null)
   const [fieldEvidencePunchId, setFieldEvidencePunchId] = useState<string | null>(null)
   const [hrCreateArrOpen, setHrCreateArrOpen] = useState(false)
@@ -116,6 +137,10 @@ export function AttendanceAdminPage() {
   )
 
   const register = registerQuery.data
+  const linkedRegisterRow = !dismissedLinkedDay && linkedDay.success
+    ? register?.rows.find((row) => row.attendance_day_id === linkedDay.data)
+    : undefined
+  const selectedRegisterRow = inspectedRegisterRow ?? linkedRegisterRow ?? null
   const setup = setupQuery.data
   const queues = queuesQuery.data
   const pendingArrangements = arrangementsQuery.data?.rows ?? []
@@ -200,6 +225,7 @@ export function AttendanceAdminPage() {
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-1">
             <RecordStatePill state={row.effective_state} />
+            <EarlyDeparturePill minutes={row.early_departure_minutes} />
             <PolicyProvenancePill
               policyVerified={row.policy_verified}
               recordState={row.effective_state}
@@ -301,6 +327,7 @@ export function AttendanceAdminPage() {
             options={[
               { value: '', label: 'All Statuses' },
               { value: 'needs_review', label: 'Needs Review' },
+              { value: 'left_early', label: 'Left early' },
               { value: 'complete', label: 'Complete' },
               { value: 'open', label: 'Working' },
               { value: 'missing_clock_out', label: 'Missing End Day' },
@@ -345,6 +372,7 @@ export function AttendanceAdminPage() {
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-1">
                   <RecordStatePill state={row.effective_state} />
+                  <EarlyDeparturePill minutes={row.early_departure_minutes} />
                   <PolicyProvenancePill
                     policyVerified={row.policy_verified}
                     recordState={row.effective_state}
@@ -639,7 +667,10 @@ export function AttendanceAdminPage() {
       <DetailSlideOver
         open={Boolean(selectedRegisterRow)}
         onOpenChange={(open) => {
-          if (!open) setSelectedRegisterRow(null)
+          if (!open) {
+            setSelectedRegisterRow(null)
+            setDismissedLinkedDay(true)
+          }
         }}
         title={selectedRegisterRow?.employee_name ?? ''}
         idText={
@@ -651,6 +682,7 @@ export function AttendanceAdminPage() {
           selectedRegisterRow ? (
             <div className="flex flex-wrap items-center gap-1.5">
               <RecordStatePill state={selectedRegisterRow.effective_state} />
+              <EarlyDeparturePill minutes={selectedRegisterRow.early_departure_minutes} />
               <PolicyProvenancePill
                 policyVerified={selectedRegisterRow.policy_verified}
                 recordState={selectedRegisterRow.effective_state}
@@ -718,6 +750,11 @@ export function AttendanceAdminPage() {
                         <WorkflowStatusPill status={selectedRegisterRow.review_status} />
                         <WorkflowStatusPill status={selectedRegisterRow.explanation_status} />
                       </div>
+                      {selectedRegisterRow.early_departure_minutes && (
+                        <p className="text-amber font-medium">
+                          Clocked out {formatMinutesDuration(selectedRegisterRow.early_departure_minutes)} before the shift ended.
+                        </p>
+                      )}
                       {selectedRegisterRow.extra_minutes > 0 && (
                         <p className="text-amber font-medium">
                           Extra time beyond shift: +{formatMinutesDuration(selectedRegisterRow.extra_minutes)}

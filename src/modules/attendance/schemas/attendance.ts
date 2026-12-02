@@ -244,6 +244,7 @@ export const registerRowSchema = z.object({
   clock_out_punch_id: z.string().nullable().optional(),
   still_working_until: z.string().nullable().optional(),
   extra_minutes: z.number(),
+  early_departure_minutes: z.number().int().positive().nullish(),
   effective_state: z.string(),
   punctuality: z.enum(['on_time', 'late']).nullable().optional(),
   review_status: z.string(),

@@ -16,6 +16,7 @@ import { PageHeader } from '@/components/patterns/PageHeader'
 import { EmptyState } from '@/components/patterns/EmptyState'
 import { DataTable, type ColumnDef } from '@/components/patterns/DataTable'
 import { Button } from '@/components/ui/Button'
+import { Dialog } from '@/components/ui/Dialog'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { Tabs } from '@/components/ui/Wrappers'
 import { useToast } from '@/components/ui/Toast'
@@ -83,6 +84,13 @@ export function MyAttendancePage() {
 
   // Modal state
   const [stillWorkingOpen, setStillWorkingOpen] = useState(false)
+  const [clockOutPrompt, setClockOutPrompt] = useState<{
+    identityKey: string | null
+    authEpoch: number
+    contextRevision: string
+    time: string
+    scheduledEnd: string | null
+  } | null>(null)
   const [correctionModalState, setCorrectionModalState] = useState<{
     open: boolean
     date: string
@@ -479,6 +487,27 @@ export function MyAttendancePage() {
       !pendingPunchOp,
   )
 
+  const canConfirmClockOut = canSubmitToday && day?.has_clock_in && !day.has_clock_out
+    && clockOutPrompt?.identityKey === identityKey && clockOutPrompt?.authEpoch === authEpoch
+    && clockOutPrompt?.contextRevision === today?.context_revision
+
+  function openClockOutConfirmation() {
+    if (!today || !canSubmitToday || punchBusy) return
+    const serverTime = Date.parse(today.server_now)
+    const now = Number.isFinite(serverTime)
+      ? serverTime + Math.max(0, Date.now() - todayQuery.dataUpdatedAt)
+      : Date.now()
+    const expectedEnd = day?.expected_end_at ?? today.schedule?.expected_end_at
+    const early = Boolean(expectedEnd && now < Date.parse(expectedEnd))
+    setClockOutPrompt({
+      identityKey,
+      authEpoch,
+      contextRevision: today.context_revision,
+      time: formatTimeInZone(new Date(now).toISOString(), today.timezone),
+      scheduledEnd: early ? formatTimeInZone(expectedEnd, today.timezone) : null,
+    })
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -639,7 +668,7 @@ export function MyAttendancePage() {
                         disabled={!canSubmitToday || punchBusy}
                         loading={punchBusy && clockOutMutation.isPending}
                         leftIcon={<Square className="h-4 w-4" />}
-                        onClick={() => void executePunch('clock_out')}
+                        onClick={openClockOutConfirmation}
                       >
                         End Day
                       </Button>
@@ -956,6 +985,32 @@ export function MyAttendancePage() {
               ),
             },
           ]}
+        />
+      )}
+
+      {clockOutPrompt && canConfirmClockOut && (
+        <Dialog
+          open
+          title="Confirm clock-out"
+          description={clockOutPrompt.scheduledEnd
+            ? `Your shift ends at ${clockOutPrompt.scheduledEnd}. You’re clocking out at ${clockOutPrompt.time}.`
+            : `You’re clocking out at ${clockOutPrompt.time}.`}
+          onOpenChange={(open) => { if (!open) setClockOutPrompt(null) }}
+          footer={
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setClockOutPrompt(null)}>Cancel</Button>
+              <Button
+                type="button"
+                disabled={punchBusy}
+                onClick={() => {
+                  setClockOutPrompt(null)
+                  void executePunch('clock_out')
+                }}
+              >
+                Confirm clock-out
+              </Button>
+            </div>
+          }
         />
       )}
 

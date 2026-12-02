@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@/components/ui/Toast'
 import { MyAttendancePage } from './MyAttendancePage'
@@ -112,6 +112,57 @@ describe('MyAttendancePage Component Lifecycle & Failure Recovery', () => {
       },
       authEpoch: 1,
     })
+  })
+
+  it.each([
+    { now: '2026-11-16T09:52:00Z', time: '12:52', early: true },
+    { now: '2026-11-16T14:02:00Z', time: '17:02', early: false },
+  ])('asks for confirmation before the $time clock-out', async ({ now, time, early }) => {
+    const getCurrentPosition = vi.fn((_ok: PositionCallback, reject?: PositionErrorCallback) => {
+      reject?.({ code: 1, message: 'Denied', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 })
+    })
+    vi.stubGlobal('navigator', { ...navigator, geolocation: { getCurrentPosition } })
+    const today = baseToday({
+      server_now: now,
+      day: {
+        id: 'day-1', local_date: '2026-11-16', is_workday: true, is_holiday: false,
+        expected_end_at: '2026-11-16T14:00:00Z',
+        clock_in_at: '2026-11-16T05:05:00Z', has_clock_in: true, has_clock_out: false,
+        extra_minutes: 0, record_state: 'open', review_status: 'none',
+        explanation_status: 'not_required', version: 1,
+      },
+    })
+    mockRpc.mockImplementation((fn: unknown, input?: unknown) => {
+      if (fn === 'rpc_attendance_today_context') return Promise.resolve({ data: today, error: null })
+      if (fn === 'rpc_attendance_my_history') return Promise.resolve({ data: emptyHistory(), error: null })
+      if (fn === 'rpc_attendance_clock_out') return Promise.resolve({ data: {
+        request_id: (input as { p_request_id: string }).p_request_id, operation_type: 'attendance_clock_out',
+        replayed: false, result: { day_id: 'day-1' },
+      }, error: null })
+      return Promise.resolve({ data: null, error: null })
+    })
+
+    try {
+      renderMyAttendance()
+      fireEvent.click(await screen.findByRole('button', { name: 'End Day' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Confirm clock-out' })
+      const confirmation = within(dialog)
+      expect(confirmation.getByText(new RegExp(time))).toBeInTheDocument()
+      if (early) expect(confirmation.getByText(/Your shift ends at 17:00/)).toBeInTheDocument()
+      else expect(confirmation.queryByText(/Your shift ends at/)).not.toBeInTheDocument()
+      expect(getCurrentPosition).not.toHaveBeenCalled()
+      fireEvent.click(confirmation.getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(dialog).not.toBeInTheDocument())
+      expect(mockRpc.mock.calls.filter(([fn]) => fn === 'rpc_attendance_clock_out')).toHaveLength(0)
+
+      fireEvent.click(screen.getByRole('button', { name: 'End Day' }))
+      fireEvent.click(within(await screen.findByRole('dialog', { name: 'Confirm clock-out' }))
+        .getByRole('button', { name: 'Confirm clock-out' }))
+      await waitFor(() => expect(mockRpc.mock.calls.filter(([fn]) => fn === 'rpc_attendance_clock_out')).toHaveLength(1))
+      expect(getCurrentPosition).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('keeps Start Day disabled when live attendance policy is paused (enabled=false)', async () => {

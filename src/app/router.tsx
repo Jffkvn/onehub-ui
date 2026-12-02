@@ -280,6 +280,7 @@ function ProtectedShellLayout() {
           </Route>
           <Route element={<RequirePermission anyOf={['attendance.read_all', 'attendance.manage', 'attendance.team_review']} />}>
             <Route path="/people/attendance" element={<AttendanceAdminPage />} />
+            <Route path="/people/attendance/records/:date/:employeeId/:dayId" element={<AttendanceAdminPage />} />
           </Route>
           <Route element={<RequirePermission permission="leave.manage" />}>
             <Route path="/people/leave" element={<LeavePage manage />} />
