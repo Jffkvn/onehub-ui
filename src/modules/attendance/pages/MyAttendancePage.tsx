@@ -2,7 +2,6 @@ import { useState } from 'react'
 import {
   AlertTriangle,
   CalendarClock,
-  CheckCircle2,
   Clock,
   FileEdit,
   Loader2,
@@ -18,6 +17,7 @@ import { DataTable, type ColumnDef } from '@/components/patterns/DataTable'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { StatusPill } from '@/components/ui/StatusPill'
 import { Tabs } from '@/components/ui/Wrappers'
 import { useToast } from '@/components/ui/Toast'
 import { useAuth, useHasPermission } from '@/modules/auth/AuthProvider'
@@ -510,31 +510,7 @@ export function MyAttendancePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        eyebrow="Self-Service"
-        title="My Attendance"
-        subtitle="Record your daily Start Day / End Day, submit corrections, and manage approved field or remote work."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<FileEdit className="h-4 w-4" />}
-              onClick={() => openCorrectionForDay(undefined)}
-            >
-              Request Correction
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<MapPin className="h-4 w-4" />}
-              onClick={() => setArrangementOpen(true)}
-            >
-              Field / Remote Request
-            </Button>
-          </div>
-        }
-      />
+      <PageHeader title="My Attendance" />
 
       {/* Pending Uncertain-Transport Banner (Persists Across Reloads for Self Actions) */}
       <PendingAttendanceOperationsBanner filterScope="self" />
@@ -550,9 +526,25 @@ export function MyAttendancePage() {
         </div>
       )}
 
-      {/* Today Hero Card */}
       {canClockSelf && (
-        <section className="rounded-lg border border-line bg-surface p-5 sm:p-6 shadow-xs space-y-5">
+        <section
+          aria-labelledby="attendance-today"
+          className="space-y-4 rounded-lg border border-line border-t-4 border-t-emerald bg-surface p-4 shadow-xs sm:p-6"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 id="attendance-today" className="font-display text-lg font-bold text-ink">Today</h2>
+              {today && <p className="mt-1 text-sm text-soft">{formatLocalDateLabel(today.local_date)}</p>}
+            </div>
+            {today && (
+              <div className="flex flex-wrap items-center gap-2">
+                {day ? <RecordStatePill state={day.record_state} />
+                  : canSubmitToday && <StatusPill size="sm">Not started</StatusPill>}
+                <WorkModePill mode={today.work_mode} />
+              </div>
+            )}
+          </div>
+
           {todayQuery.isLoading ? (
             <Skeleton shape="kpi" />
           ) : todayQuery.error ? (
@@ -560,88 +552,34 @@ export function MyAttendancePage() {
               tone="rose"
               title="Unable to Load Today's Attendance"
               description={extractErrorMessage(todayQuery.error)}
-              action={
-                <Button variant="outline" size="sm" onClick={() => void todayQuery.refetch()}>
-                  Retry
-                </Button>
-              }
+              action={<Button variant="outline" size="sm" onClick={() => void todayQuery.refetch()}>Retry</Button>}
             />
           ) : today ? (
             <>
               {!today.enabled && (
-                <div className="flex items-start gap-3 rounded-md border border-blue/30 bg-blue-tint p-3.5 text-xs text-ink">
-                  <PauseCircle className="h-4 w-4 shrink-0 text-blue mt-0.5" />
-                  <div>
-                    <p className="font-semibold">Live attendance capture is currently disabled</p>
-                    <p className="text-soft mt-0.5">
-                      HR has paused live Start Day / End Day tracking while setup is confirmed.
-                      Historical logs, correction requests, and arrangement submissions remain available.
-                    </p>
-                  </div>
-                </div>
+                <p className="flex items-center gap-2 rounded-md border border-blue/30 bg-blue-tint p-3 text-sm font-semibold text-ink">
+                  <PauseCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  Live attendance capture is currently disabled
+                </p>
+              )}
+              {!today.enrolled && (
+                <p className="text-sm text-ink">Ask HR to enrol you in an attendance schedule.</p>
+              )}
+              {today.enrolled && today.work_mode === 'none' && !today.is_holiday && (
+                <p className="text-sm text-ink">
+                  {today.mode_reason === 'arrangement_needed'
+                    ? 'Request field or remote work before clocking in today.'
+                    : 'Your workplace is inactive. Contact HR or request field or remote work.'}
+                </p>
               )}
 
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-display text-lg font-bold text-ink">
-                      {formatLocalDateLabel(today.local_date)}
-                    </span>
-                    <WorkModePill mode={today.work_mode} />
-                    <span className="rounded bg-canvas px-2 py-0.5 font-mono text-[11px] text-muted ring-1 ring-line">
-                      {today.timezone}
-                    </span>
-                    {today.is_holiday && (
-                      <span className="rounded bg-violet-tint px-2 py-0.5 text-[11px] font-semibold text-violet">
-                        Holiday{today.holiday_name ? `: ${today.holiday_name}` : ''}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-soft">
-                    {today.schedule?.is_workday ? (
-                      <span className="inline-flex items-center gap-1.5 tabular-nums">
-                        <Clock className="h-3.5 w-3.5 text-emerald" />
-                        Scheduled: {formatSqlTimeShort(today.schedule.expected_start)} –{' '}
-                        {formatSqlTimeShort(today.schedule.expected_end)}
-                      </span>
-                    ) : (
-                      <span>No regular shift scheduled today</span>
-                    )}
-                    {today.workplace && (
-                      <span className="inline-flex items-center gap-1.5">
-                        <MapPin className="h-3.5 w-3.5 text-blue" />
-                        {today.workplace.name} ({today.workplace.radius_meters}m zone)
-                      </span>
-                    )}
-                    {today.active_arrangement?.duty_label && (
-                      <span className="inline-flex items-center gap-1.5 text-ink font-medium">
-                        <CalendarClock className="h-3.5 w-3.5 text-amber" />
-                        {today.active_arrangement.duty_label}
-                      </span>
-                    )}
-                  </div>
-
-                  {!today.enrolled && (
-                    <p className="text-xs text-amber">
-                      Your profile has not been enrolled into an active attendance schedule yet.
-                    </p>
-                  )}
-                  {today.enrolled && today.work_mode === 'none' && !today.is_holiday && (
-                    <p className="text-xs text-amber">
-                      {today.mode_reason === 'arrangement_needed'
-                        ? 'Your enrolment requires an approved Field or Remote work arrangement for today.'
-                        : 'Assigned office workplace is currently inactive. Request an arrangement or contact HR.'}
-                    </p>
-                  )}
-                </div>
-
-                {/* Single Primary CTA */}
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  {!day?.has_clock_in && (
+              {(!day?.has_clock_in || !day.has_clock_out) && (
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  {!day?.has_clock_in ? (
                     <Button
                       variant="primary"
                       size="lg"
+                      className="min-h-11 bg-sidebar hover:bg-sidebar/90"
                       disabled={!canSubmitToday || punchBusy}
                       loading={punchBusy && clockInMutation.isPending}
                       leftIcon={punchBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
@@ -649,22 +587,12 @@ export function MyAttendancePage() {
                     >
                       Start Day
                     </Button>
-                  )}
-
-                  {day?.has_clock_in && !day?.has_clock_out && (
+                  ) : (
                     <>
-                      <Button
-                        variant="outline"
-                        size="md"
-                        disabled={!canSubmitToday || punchBusy}
-                        leftIcon={<CalendarClock className="h-4 w-4" />}
-                        onClick={() => setStillWorkingOpen(true)}
-                      >
-                        Still Working
-                      </Button>
                       <Button
                         variant="primary"
                         size="lg"
+                        className="min-h-11 bg-sidebar hover:bg-sidebar/90"
                         disabled={!canSubmitToday || punchBusy}
                         loading={punchBusy && clockOutMutation.isPending}
                         leftIcon={<Square className="h-4 w-4" />}
@@ -672,74 +600,74 @@ export function MyAttendancePage() {
                       >
                         End Day
                       </Button>
+                      <Button
+                        variant="outline"
+                        size="lg"
+                        className="min-h-11"
+                        disabled={!canSubmitToday || punchBusy}
+                        leftIcon={<CalendarClock className="h-4 w-4" />}
+                        onClick={() => setStillWorkingOpen(true)}
+                      >
+                        Still Working
+                      </Button>
                     </>
                   )}
-
-                  {day?.has_clock_in && day?.has_clock_out && (
-                    <div className="inline-flex items-center gap-2 rounded-md border border-emerald/30 bg-emerald-tint px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald">
-                      <CheckCircle2 className="h-4 w-4" />
-                      <span>Workday Complete</span>
-                    </div>
-                  )}
                 </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-soft">
+                {today.schedule?.is_workday ? (
+                  <span className="inline-flex items-center gap-1.5 tabular-nums">
+                    <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {formatSqlTimeShort(today.schedule.expected_start)} – {formatSqlTimeShort(today.schedule.expected_end)}
+                  </span>
+                ) : <span>{today.holiday_name || 'No shift scheduled'}</span>}
+                {today.workplace && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {today.workplace.name}
+                  </span>
+                )}
+                {today.active_arrangement?.duty_label && <span>{today.active_arrangement.duty_label}</span>}
               </div>
 
-              {/* Recorded Today Summary */}
               {day && (day.has_clock_in || day.has_clock_out) && (
-                <div className="grid grid-cols-1 gap-3 border-t border-line pt-4 sm:grid-cols-3">
-                  <div className="rounded-md bg-canvas/70 p-3 space-y-1">
-                    <p className="text-[11px] font-medium text-muted">Started At</p>
-                    <p className="font-display text-base font-bold text-ink tabular-nums">
-                      {formatTimeInZone(day.clock_in_at, today.timezone)}
-                    </p>
-                    <LocationCheckPill
-                      locationCheck={day.clock_in_location_check}
-                      distanceM={day.clock_in_distance_m}
-                    />
-                  </div>
-
-                  <div className="rounded-md bg-canvas/70 p-3 space-y-1">
-                    <p className="text-[11px] font-medium text-muted">Ended At</p>
-                    <p className="font-display text-base font-bold text-ink tabular-nums">
-                      {formatTimeInZone(day.clock_out_at, today.timezone)}
-                    </p>
-                    <LocationCheckPill
-                      locationCheck={day.clock_out_location_check}
-                      distanceM={day.clock_out_distance_m}
-                    />
-                  </div>
-
-                  <div className="rounded-md bg-canvas/70 p-3 space-y-1.5">
-                    <p className="text-[11px] font-medium text-muted">Day Status &amp; Extra Time</p>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <RecordStatePill state={day.record_state} />
-                      <PolicyProvenancePill
-                        policyVerified={day.policy_verified}
-                        recordState={day.record_state}
-                      />
-                      <WorkflowStatusPill status={day.explanation_status} />
+                <div className="space-y-3 border-t border-line pt-3">
+                  <dl className="grid grid-cols-2 gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <dt className="text-xs font-semibold text-soft">Clock-in</dt>
+                      <dd className="font-display text-base font-bold text-ink tabular-nums">
+                        {formatTimeInZone(day.clock_in_at, today.timezone)}
+                      </dd>
+                      {day.has_clock_in && (
+                        <dd><LocationCheckPill locationCheck={day.clock_in_location_check} distanceM={day.clock_in_distance_m} /></dd>
+                      )}
                     </div>
-                    {day.still_working_until && (
-                      <p className="text-[11px] text-soft tabular-nums">
-                        Extended until {formatTimeInZone(day.still_working_until, today.timezone)}
-                      </p>
+                    {day.has_clock_out && (
+                      <div className="min-w-0 space-y-1">
+                        <dt className="text-xs font-semibold text-soft">Clock-out</dt>
+                        <dd className="font-display text-base font-bold text-ink tabular-nums">
+                          {formatTimeInZone(day.clock_out_at, today.timezone)}
+                        </dd>
+                        <dd><LocationCheckPill locationCheck={day.clock_out_location_check} distanceM={day.clock_out_distance_m} /></dd>
+                      </div>
                     )}
-                    {day.explanation_status === 'required_unsubmitted' && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() =>
-                          setExplanationTarget({
-                            dayId: day.id,
-                            localDate: day.local_date,
-                            extraMinutes: day.extra_minutes,
-                          })
-                        }
-                      >
-                        Explain +{formatMinutesDuration(day.extra_minutes)}
-                      </Button>
-                    )}
-                  </div>
+                  </dl>
+                  {day.still_working_until && (
+                    <p className="text-sm text-soft tabular-nums">
+                      Extended until {formatTimeInZone(day.still_working_until, today.timezone)}
+                    </p>
+                  )}
+                  <PolicyProvenancePill policyVerified={day.policy_verified} recordState={day.record_state} />
+                  {day.explanation_status === 'required_unsubmitted' ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setExplanationTarget({ dayId: day.id, localDate: day.local_date, extraMinutes: day.extra_minutes })}
+                    >
+                      Explain +{formatMinutesDuration(day.extra_minutes)}
+                    </Button>
+                  ) : day.explanation_status !== 'not_required' && <WorkflowStatusPill status={day.explanation_status} />}
                 </div>
               )}
             </>
@@ -747,13 +675,32 @@ export function MyAttendancePage() {
         </section>
       )}
 
+      <div className="grid gap-2 sm:flex sm:flex-wrap">
+        <Button
+          variant="outline"
+          className="min-h-11 justify-start"
+          leftIcon={<FileEdit className="h-4 w-4" />}
+          onClick={() => openCorrectionForDay(undefined)}
+        >
+          Request Correction
+        </Button>
+        <Button
+          variant="outline"
+          className="min-h-11 justify-start"
+          leftIcon={<MapPin className="h-4 w-4" />}
+          onClick={() => setArrangementOpen(true)}
+        >
+          Request Field or Remote Work
+        </Button>
+      </div>
+
       {/* History Range Selector */}
       {canReadSelf && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3 shadow-xs">
           <div>
             <p className="font-display text-sm font-bold text-ink">Personal Records</p>
             <p className="text-xs text-muted tabular-nums">
-              Showing {fromDate} to {toDate}
+              {formatLocalDateLabel(fromDate)} – {formatLocalDateLabel(toDate)}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -776,6 +723,7 @@ export function MyAttendancePage() {
         <Tabs
           value={activeTab}
           onValueChange={setActiveTab}
+          listClassName="flex-wrap gap-x-3 gap-y-0"
           tabs={[
             {
               value: 'history',
@@ -893,7 +841,7 @@ export function MyAttendancePage() {
                       loading={historyQuery.isLoading}
                       keyExtractor={(row) => row.id}
                       emptyTitle="No correction requests"
-                      emptyDescription="Use Request Correction above if you missed a punch or worked an adjusted window."
+                      emptyDescription="Use Request Correction to fix a missed or incorrect time."
                     />
                   </div>
                   <div className="space-y-3 md:hidden">

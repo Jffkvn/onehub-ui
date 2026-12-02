@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getSupabaseClient } from '@/lib/supabase/client'
 import { useAuth } from '@/modules/auth/AuthProvider'
@@ -13,6 +14,7 @@ import {
   mutationEnvelopeSchema,
   myHistoryResponseSchema,
   registerResponseSchema,
+  reviewCorrectionRowSchema,
   reviewQueuesResponseSchema,
   setupOverviewResponseSchema,
   todayContextSchema,
@@ -265,6 +267,31 @@ export function useAttendanceRegister(filters: RegisterQueryFilters, enabled = t
         throw new DOMException('Account session changed before register loaded.', 'AbortError')
       }
       return res
+    },
+  })
+}
+
+const linkedCorrectionResponseSchema = z.object({ correction: reviewCorrectionRowSchema.nullable() })
+
+export function useAttendanceLinkedCorrection(id: string | null) {
+  const { identityKey, authEpoch, isAuthReady, latestRef } = useIdentityScope()
+  return useQuery({
+    queryKey: ['attendance', 'linked-correction', id, identityKey, authEpoch],
+    enabled: Boolean(id && isAuthReady && identityKey),
+    queryFn: async ({ signal }) => {
+      if (!id || !identityKey || !isAuthReady || signal.aborted) {
+        throw new DOMException('Authenticated session is unavailable.', 'AbortError')
+      }
+      const result = await callAttendanceReadRpc(
+        'rpc_attendance_get_correction_for_review',
+        { p_correction_id: id },
+        linkedCorrectionResponseSchema,
+      )
+      const latest = latestRef.current
+      if (signal.aborted || !latest.isAuthReady || latest.identityKey !== identityKey || latest.authEpoch !== authEpoch) {
+        throw new DOMException('Account session changed before correction loaded.', 'AbortError')
+      }
+      return result.correction
     },
   })
 }

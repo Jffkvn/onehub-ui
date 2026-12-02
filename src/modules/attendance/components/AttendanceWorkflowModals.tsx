@@ -76,10 +76,11 @@ export function WorkflowDecisionModal({
   }, [open, target])
 
   const isPending = decideCorrection.isPending || decideExplanation.isPending
+  const isResolved = target?.kind === 'correction' && target.row.status !== 'pending'
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!target) return
+    if (!target || isResolved) return
     setSubmitError(null)
     if (decision === 'rejected' && note.trim().length < 3) {
       setSubmitError(new Error('Rejection requires a review note of at least 3 characters.'))
@@ -119,7 +120,7 @@ export function WorkflowDecisionModal({
       }
       description={target ? `${target.row.local_date}: ${target.row.reason}` : undefined}
       hasUnsavedChanges={dirty}
-      footer={
+      footer={!isResolved ? (
         <ModalSubmitFooter
           formId={formId}
           submitError={submitError}
@@ -127,9 +128,39 @@ export function WorkflowDecisionModal({
           submitLabel={decision === 'approved' ? 'Approve' : 'Reject'}
           submitVariant={decision === 'rejected' ? 'danger' : 'primary'}
         />
-      }
+      ) : undefined}
     >
-      <form id={formId} onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+      {target?.kind === 'correction' && (
+        <div className="mb-4 space-y-3">
+          {isResolved && <WorkflowStatusPill status={target.row.status} />}
+          {isResolved && target.row.review_note && <p className="text-soft">{target.row.review_note}</p>}
+          <dl className="grid grid-cols-2 gap-3 rounded-md border border-line bg-canvas p-3 text-sm">
+            <div>
+              <dt className="text-xs font-semibold text-soft">Recorded at request</dt>
+              <dd className="mt-1 text-ink">
+                Clock-in <span className="font-semibold tabular-nums">{formatTimeInZone(target.row.original_clock_in_at, target.row.timezone)}</span>
+              </dd>
+              <dd className="text-ink">
+                Clock-out <span className="font-semibold tabular-nums">{formatTimeInZone(target.row.original_clock_out_at, target.row.timezone)}</span>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-semibold text-soft">Requested times</dt>
+              <dd className="mt-1 text-ink">
+                Clock-in <span className="font-semibold tabular-nums">
+                  {target.row.claimed_in_at ? formatTimeInZone(target.row.claimed_in_at, target.row.timezone) : 'Unchanged'}
+                </span>
+              </dd>
+              <dd className="text-ink">
+                Clock-out <span className="font-semibold tabular-nums">
+                  {target.row.claimed_out_at ? formatTimeInZone(target.row.claimed_out_at, target.row.timezone) : 'Unchanged'}
+                </span>
+              </dd>
+            </div>
+          </dl>
+        </div>
+      )}
+      {!isResolved && <form id={formId} onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         <FormGroup label="Decision" required>
           <Select
             value={decision}
@@ -159,7 +190,7 @@ export function WorkflowDecisionModal({
             }
           />
         </FormGroup>
-      </form>
+      </form>}
     </Dialog>
   )
 }

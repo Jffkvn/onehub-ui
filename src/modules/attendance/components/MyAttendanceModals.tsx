@@ -225,8 +225,8 @@ export function CorrectionRequestModal({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Request Attendance Correction"
-      description={`Submit missed clock-in/out or time adjustment (${timeZone}).`}
+      title="Request Correction"
+      description="Choose what needs fixing and enter the correct time."
       hasUnsavedChanges={form.formState.isDirty}
       footer={
         <ModalSubmitFooter
@@ -237,68 +237,54 @@ export function CorrectionRequestModal({
         />
       }
     >
-      <form id={formId} onSubmit={(e) => { void onSubmit(e) }} className="space-y-4">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormGroup
-            label="Attendance Date"
-            required
-            error={form.formState.errors.localDate?.message}
-          >
-            <Input type="date" {...form.register('localDate')} />
+      <form id={formId} onSubmit={(e) => { void onSubmit(e) }} className="min-w-0 space-y-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FormGroup label="Date" htmlFor={`${formId}-date`} required error={form.formState.errors.localDate?.message}>
+            <Input id={`${formId}-date`} type="date" className="min-h-11 min-w-0 text-base sm:text-sm" {...form.register('localDate')} />
           </FormGroup>
 
-          <FormGroup label="Correction Type" required>
-            <Controller
-              control={form.control}
-              name="requestKind"
-              render={({ field }) => (
-                <Select
-                  value={field.value}
-                  onValueChange={field.onChange}
-                  options={[
-                    { value: 'missing_clock_in', label: 'Missing Start Day (Clock-In)' },
-                    { value: 'missing_clock_out', label: 'Missing End Day (Clock-Out)' },
-                    { value: 'wrong_time', label: 'Wrong / Adjusted Times' },
-                    { value: 'location_issue', label: 'Location Issue' },
-                    { value: 'other', label: 'Other Attendance Correction' },
-                  ]}
-                />
-              )}
-            />
+          <FormGroup label="What needs fixing?" htmlFor={`${formId}-kind`} required>
+            <select
+              id={`${formId}-kind`}
+              className="h-11 w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink focus-visible:outline-2 focus-visible:outline-emerald sm:text-sm"
+              {...form.register('requestKind')}
+            >
+              <option value="missing_clock_in">Missed clock-in</option>
+              <option value="missing_clock_out">Missed clock-out</option>
+              <option value="wrong_time">Incorrect time</option>
+              <option value="location_issue">Location issue</option>
+              <option value="other">Other</option>
+            </select>
           </FormGroup>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-3">
           {showIn && (
             <FormGroup
-              label="Actual Start Time"
+              label="Clock-in time"
+              htmlFor={`${formId}-in`}
               required={selectedKind === 'missing_clock_in'}
               error={form.formState.errors.claimedInTime?.message}
+              className="min-w-0"
             >
-              <Input type="time" {...form.register('claimedInTime')} />
+              <Input id={`${formId}-in`} type="time" className="min-h-11 min-w-0 text-base sm:text-sm" {...form.register('claimedInTime')} />
             </FormGroup>
           )}
           {showOut && (
             <FormGroup
-              label="Actual End Time"
+              label="Clock-out time"
+              htmlFor={`${formId}-out`}
               required={selectedKind === 'missing_clock_out'}
               error={form.formState.errors.claimedOutTime?.message}
+              className="min-w-0"
             >
-              <Input type="time" {...form.register('claimedOutTime')} />
+              <Input id={`${formId}-out`} type="time" className="min-h-11 min-w-0 text-base sm:text-sm" {...form.register('claimedOutTime')} />
             </FormGroup>
           )}
         </div>
 
-        <FormGroup
-          label="Reason"
-          required
-          error={form.formState.errors.reason?.message}
-        >
-          <Textarea
-            rows={3}
-            placeholder="Explain why the punch was missed or needs adjustment..."
-            {...form.register('reason')}
-          />
+        <FormGroup label="What happened?" htmlFor={`${formId}-reason`} required error={form.formState.errors.reason?.message}>
+          <Textarea id={`${formId}-reason`} rows={3} className="text-base sm:text-sm" {...form.register('reason')} />
         </FormGroup>
       </form>
     </Dialog>

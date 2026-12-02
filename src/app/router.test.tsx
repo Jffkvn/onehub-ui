@@ -92,6 +92,7 @@ vi.mock('@/modules/attendance/api/attendance', () => ({
     },
     isLoading: false,
   }),
+  useAttendanceLinkedCorrection: () => ({ data: undefined, isLoading: false, isError: false }),
   useAttendanceReviewQueues: () => ({
     data: { corrections: [], explanations: [], field_reviews: [] },
     isLoading: false,

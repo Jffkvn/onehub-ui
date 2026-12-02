@@ -251,6 +251,67 @@ describe('AttendanceAdminPage Role Scope & Privacy Boundaries', () => {
     expect(next).toBeDisabled()
   })
 
+  it('opens the pending approvals from the page header', async () => {
+    mockRpc.mockImplementation((fn: unknown) => {
+      if (fn === 'rpc_attendance_get_register') return Promise.resolve({ data: buildRegister(), error: null })
+      if (fn === 'rpc_attendance_list_review_queues') return Promise.resolve({ data: buildQueues(true), error: null })
+      if (fn === 'rpc_attendance_list_arrangements') return Promise.resolve({ data: buildArrangements(), error: null })
+      if (fn === 'rpc_attendance_get_setup_overview') return Promise.resolve({ data: buildSetup(true), error: null })
+      return Promise.resolve({ data: null, error: null })
+    })
+    renderAdmin('hr_admin', ['attendance.manage'])
+    fireEvent.click(await screen.findByRole('button', { name: /^Review approvals/i }))
+    expect(screen.getByRole('tab', { name: /Approvals/i })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('heading', { name: /Pending Correction Requests/ })).toBeInTheDocument()
+  })
+
+  it('filters register results from the summary cards and preserves the date range', async () => {
+    mockRpc.mockImplementation((fn: unknown) => Promise.resolve(
+      fn === 'rpc_attendance_get_register' ? { data: buildRegister(), error: null }
+        : { data: buildSetup(false), error: null },
+    ))
+    renderAdmin('managing_director', ['attendance.read_all'], '?from=2026-01-05&to=2026-01-09')
+    for (const [label, filter] of [
+      ['Exceptions / Reviews', 'needs_review'],
+      ['Currently Working', 'open'],
+      ['Complete Days', 'complete'],
+      ['Register Entries', null],
+    ] as const) {
+      const card = await screen.findByRole('button', { name: new RegExp(label) })
+      fireEvent.click(card)
+      await waitFor(() => expect(mockRpc).toHaveBeenCalledWith('rpc_attendance_get_register', expect.objectContaining({
+        p_from: '2026-01-05', p_to: '2026-01-09', p_status: filter, p_offset: 0,
+      })))
+      expect(await screen.findByRole('button', { name: new RegExp(label) })).toHaveAttribute('aria-pressed', 'true')
+    }
+  })
+
+  it.each(['pending', 'approved'] as const)('opens an exact %s correction outside the initial queue', async (status) => {
+    const id = 'a1000000-0000-4000-8000-000000000021'
+    mockRpc.mockImplementation((fn: unknown) => {
+      if (fn === 'rpc_attendance_get_register') return Promise.resolve({ data: buildRegister(), error: null })
+      if (fn === 'rpc_attendance_get_setup_overview') return Promise.resolve({ data: buildSetup(true), error: null })
+      if (fn === 'rpc_attendance_list_review_queues') return Promise.resolve({ data: buildQueues(false), error: null })
+      if (fn === 'rpc_attendance_list_arrangements') return Promise.resolve({ data: buildArrangements(), error: null })
+      if (fn === 'rpc_attendance_get_correction_for_review') return Promise.resolve({ data: { correction: {
+        id, attendance_day_id: 'day-2', employee_id: 'emp-2', employee_number: 'EGP-002', employee_name: 'Daniel Test',
+        local_date: '2026-11-04', timezone: 'Africa/Kampala', request_kind: 'wrong_time',
+        claimed_in_at: '2026-11-04T05:05:00Z', original_clock_in_at: '2026-11-04T09:46:00Z',
+        reason: 'Phone was off', status, day_version: 2, created_at: '2026-11-04T09:50:00Z',
+      } }, error: null })
+      return Promise.resolve({ data: null, error: null })
+    })
+    renderAdmin('hr_admin', ['attendance.manage'], `?correction=${id}`)
+    const review = await screen.findByRole('dialog', { name: /Daniel Test/ })
+    expect(within(review).getByText('Phone was off', { exact: false })).toBeInTheDocument()
+    expect(within(review).getByText('08:05')).toBeInTheDocument()
+    expect(within(review).getByText('12:46')).toBeInTheDocument()
+    if (status === 'pending') expect(within(review).getByRole('button', { name: 'Approve' })).toBeInTheDocument()
+    else expect(within(review).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
+    fireEvent.click(within(review).getByRole('button', { name: /^Close$/ }))
+    expect(screen.getByRole('tab', { name: /Approvals/i })).toHaveAttribute('aria-selected', 'true')
+  })
+
   it('lets the assigned manager approve an early clock-out from its notification', async () => {
     const dayId = 'a1000000-0000-4000-8000-000000000011'
     const employeeId = 'a1000000-0000-4000-8000-000000000012'

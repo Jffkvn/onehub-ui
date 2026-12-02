@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { z } from 'zod'
 import {
@@ -33,6 +33,7 @@ import {
 } from '../lib/zonedTime'
 import {
   useAttendanceArrangements,
+  useAttendanceLinkedCorrection,
   useAttendanceRegister,
   useAttendanceReviewQueues,
   useAttendanceSetupOverview,
@@ -106,7 +107,11 @@ function AttendanceWorkspace({ search, linkedRecord }: {
   const employee = z.string().uuid().safeParse(linkedRecord?.employeeId ?? search.get('employee'))
   const linkedDay = z.string().uuid().safeParse(linkedRecord?.dayId)
   const [registerPage, setRegisterPage] = useState(0)
-  const [activeTab, setActiveTab] = useState<string>('register')
+  const correctionParam = z.string().uuid().safeParse(search.get('correction'))
+  const linkedCorrectionId = canApproveQueues && correctionParam.success ? correctionParam.data : null
+  const [activeTab, setActiveTab] = useState(linkedCorrectionId ? 'approvals' : 'register')
+  const [dismissedCorrection, setDismissedCorrection] = useState(false)
+  const resultsRef = useRef<HTMLHeadingElement>(null)
 
   // Slide-over & modal targets
   const [inspectedRegisterRow, setSelectedRegisterRow] = useState<RegisterRow | null>(null)
@@ -132,6 +137,15 @@ function AttendanceWorkspace({ search, linkedRecord }: {
     offset: registerPage * REGISTER_PAGE_SIZE,
   })
   const queuesQuery = useAttendanceReviewQueues('pending', canApproveQueues)
+  const linkedCorrectionQuery = useAttendanceLinkedCorrection(dismissedCorrection ? null : linkedCorrectionId)
+  const linkedCorrection = linkedCorrectionQuery.data
+  const linkedDecisionTarget = useMemo(
+    () => !dismissedCorrection && activeTab === 'approvals' && linkedCorrection
+      ? { kind: 'correction' as const, row: linkedCorrection }
+      : null,
+    [activeTab, dismissedCorrection, linkedCorrection],
+  )
+  const currentDecisionTarget = decisionTarget ?? linkedDecisionTarget
   const arrangementsQuery = useAttendanceArrangements(
     {
       status: 'pending',
@@ -264,12 +278,21 @@ function AttendanceWorkspace({ search, linkedRecord }: {
     },
   ]
 
+  function openRegisterFilter(status: string) {
+    setStatusFilter(status)
+    setRegisterPage(0)
+    resultsRef.current?.focus({ preventScroll: true })
+    resultsRef.current?.scrollIntoView?.({ block: 'start' })
+  }
+
   const registerTabContent = (
     <div className="space-y-6">
       {/* KPI Summary Cards */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <KpiCard
           title="Register Entries"
+          pressed={statusFilter === ''}
+          onClick={() => openRegisterFilter('')}
           value={register?.summary.total_rows ?? 0}
           tone="blue"
           loading={registerQuery.isLoading}
@@ -277,6 +300,8 @@ function AttendanceWorkspace({ search, linkedRecord }: {
         />
         <KpiCard
           title="Complete Days"
+          pressed={statusFilter === 'complete'}
+          onClick={() => openRegisterFilter('complete')}
           value={register?.summary.complete_count ?? 0}
           tone="emerald"
           loading={registerQuery.isLoading}
@@ -284,6 +309,8 @@ function AttendanceWorkspace({ search, linkedRecord }: {
         />
         <KpiCard
           title="Currently Working"
+          pressed={statusFilter === 'open'}
+          onClick={() => openRegisterFilter('open')}
           value={register?.summary.open_count ?? 0}
           tone="cyan"
           loading={registerQuery.isLoading}
@@ -291,6 +318,8 @@ function AttendanceWorkspace({ search, linkedRecord }: {
         />
         <KpiCard
           title="Exceptions / Reviews"
+          pressed={statusFilter === 'needs_review'}
+          onClick={() => openRegisterFilter('needs_review')}
           value={register?.summary.exception_count ?? 0}
           tone="amber"
           loading={registerQuery.isLoading}
@@ -346,6 +375,10 @@ function AttendanceWorkspace({ search, linkedRecord }: {
           />
         </div>
       </div>
+
+      <h2 ref={resultsRef} tabIndex={-1} className="scroll-mt-20 font-display text-base font-bold text-ink">
+        Register results
+      </h2>
 
       {/* Register Table (Desktop) + Cards (Phone) */}
       <div className="hidden md:block">
@@ -429,6 +462,18 @@ function AttendanceWorkspace({ search, linkedRecord }: {
 
   const approvalsTabContent = (
     <div className="space-y-6">
+      {linkedCorrectionId && !dismissedCorrection && (
+        <div aria-live="polite">
+          {linkedCorrectionQuery.isLoading && <p className="text-sm text-soft">Opening correction request…</p>}
+          {linkedCorrectionQuery.isError && (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-ink">
+              <p>Couldn’t open the linked correction.</p>
+              <Button variant="outline" size="sm" onClick={() => void linkedCorrectionQuery.refetch()}>Retry</Button>
+            </div>
+          )}
+          {linkedCorrection === null && <p className="text-sm text-ink">This correction is unavailable in your review queue.</p>}
+        </div>
+      )}
       {/* Pending Corrections */}
       <section className="rounded-lg border border-line bg-surface p-5 shadow-xs space-y-4">
         <h3 className="font-display text-sm font-bold text-ink">
@@ -653,23 +698,31 @@ function AttendanceWorkspace({ search, linkedRecord }: {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="People Operations"
         title="Attendance & Field Operations"
-        subtitle="Review daily attendance, resolve missed clock-ins or clock-outs, and manage field and remote schedules."
+        actions={canApproveQueues ? (
+          <Button
+            variant={pendingTotalCount > 0 ? 'primary' : 'outline'}
+            className="min-h-11"
+            leftIcon={<ClipboardCheck className="h-4 w-4" />}
+            onClick={() => setActiveTab('approvals')}
+          >
+            Review approvals{pendingTotalCount > 0 ? ` (${pendingTotalCount} pending)` : ''}
+          </Button>
+        ) : undefined}
       />
 
       <PendingAttendanceOperationsBanner filterScope="admin" />
 
       {/* Role Scope Notice */}
-      <div className="flex items-start gap-3 rounded-lg border border-line bg-surface p-4 text-xs shadow-xs">
-        <Shield className="h-4 w-4 shrink-0 text-emerald mt-0.5" />
-        <div>
-          <p className="font-semibold text-ink">{roleScopeTitle}</p>
-          <p className="text-soft mt-0.5">{roleScopeDescription}</p>
-        </div>
-      </div>
+      <details className="rounded-lg border border-line bg-surface px-4 py-2.5 text-xs">
+        <summary className="cursor-pointer font-semibold text-ink">
+          <Shield className="mx-1 inline h-3.5 w-3.5 text-emerald" aria-hidden="true" />
+          {roleScopeTitle}
+        </summary>
+        <p className="mt-2 text-soft">{roleScopeDescription}</p>
+      </details>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} tabs={tabs} />
+      <Tabs value={activeTab} onValueChange={setActiveTab} tabs={tabs} listClassName="flex-wrap gap-y-0" />
 
       {/* Register Row Inspection SlideOver */}
       <DetailSlideOver
@@ -822,11 +875,14 @@ function AttendanceWorkspace({ search, linkedRecord }: {
 
       {/* Workflow Modals */}
       <WorkflowDecisionModal
-        open={Boolean(decisionTarget)}
+        open={Boolean(currentDecisionTarget)}
         onOpenChange={(open) => {
-          if (!open) setDecisionTarget(null)
+          if (!open) {
+            if (linkedDecisionTarget) setDismissedCorrection(true)
+            setDecisionTarget(null)
+          }
         }}
-        target={decisionTarget}
+        target={currentDecisionTarget}
       />
 
       <DecideArrangementModal

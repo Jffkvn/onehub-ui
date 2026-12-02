@@ -341,10 +341,13 @@ describe('MyAttendancePage Component Lifecycle & Failure Recovery', () => {
 
     renderMyAttendance()
 
-    fireEvent.click(await screen.findByRole('button', { name: /Request Correction/i }))
-    expect(
-      await screen.findByRole('heading', { name: /Request Attendance Correction/i }),
-    ).toBeInTheDocument()
+    const today = await screen.findByRole('region', { name: 'Today' })
+    expect(await within(today).findByRole('button', { name: 'Start Day' })).toBeInTheDocument()
+    const correctionAction = screen.getByRole('button', { name: /Request Correction/i })
+    expect(today.compareDocumentPosition(correctionAction) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(correctionAction)
+    const correction = await screen.findByRole('dialog', { name: 'Request Correction' })
+    expect(within(correction).getByLabelText(/Clock-in time/i)).toBeInTheDocument()
 
     const form = document.querySelector('form')!
     const dateInput = form.querySelector('input[type="date"]') as HTMLInputElement
