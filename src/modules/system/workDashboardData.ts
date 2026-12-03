@@ -55,10 +55,13 @@ export function closureStats(rows: readonly Closure[]) {
   for (const row of rows) {
     if (!row.provider_confirmed_at) continue
     const confirmation = Date.parse(row.provider_confirmed_at)
-    const receipt = Date.parse(row.provider_received_at ?? '')
-    if (!Number.isFinite(confirmation - receipt) || confirmation < receipt) continue
-    elapsed += confirmation - receipt
-    timed += 1
+    if (!Number.isFinite(confirmation)) continue
+    if (row.provider_received_at !== null) {
+      const receipt = Date.parse(row.provider_received_at)
+      if (!Number.isFinite(receipt) || confirmation < receipt) continue
+      elapsed += confirmation - receipt
+      timed += 1
+    }
     const deadline = Date.parse(row.provider_deadline_at ?? '')
     if (!Number.isFinite(deadline)) continue
     withDeadline += 1

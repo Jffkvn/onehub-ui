@@ -17,6 +17,14 @@ describe('work dashboard counts', () => {
     ])).toEqual({ hours: 14 / 3, timed: 3, onTime: 1, withDeadline: 2 })
   })
 
+  it('counts a provider deadline even when receipt time was omitted at intake', () => {
+    expect(closureStats([{
+      provider_received_at: null,
+      provider_confirmed_at: '2026-11-24T13:00:00+03:00',
+      provider_deadline_at: '2026-11-24T14:00:00+03:00',
+    }])).toEqual({ hours: null, timed: 0, onTime: 1, withDeadline: 1 })
+  })
+
   it('does not double-count equipment requests already handed to a stock queue', () => {
     expect(pendingEquipmentRequests([
       { id: 'one', stock_request_id: 'stock', status: 'awaiting_approval' },
