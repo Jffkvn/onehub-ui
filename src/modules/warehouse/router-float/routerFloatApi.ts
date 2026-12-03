@@ -103,13 +103,6 @@ export const receiveRouterBatchResultSchema = z.object({
   replayed: z.boolean(),
 })
 
-export const issueRouterFloatResultSchema = z.object({
-  issued_count: z.number().int().nonnegative(),
-  active_total: z.number().int().nonnegative(),
-  remaining_slots: z.number().int().nonnegative(),
-  custody_ids: z.array(z.string().uuid()),
-})
-
 export type RouterTechnician = z.infer<typeof routerTechnicianSchema>
 export type AvailableRouter = z.infer<typeof availableRouterSchema>
 export type ActiveFloatRouter = z.infer<typeof activeFloatRouterSchema>
@@ -118,7 +111,6 @@ export type MyFloatItem = z.infer<typeof myFloatItemSchema>
 export type MyRouterFloat = z.infer<typeof myRouterFloatSchema>
 export type ServiceRequestRouter = z.infer<typeof serviceRequestRouterSchema>
 export type ReceiveRouterBatchResult = z.infer<typeof receiveRouterBatchResultSchema>
-export type IssueRouterFloatResult = z.infer<typeof issueRouterFloatResultSchema>
 
 export interface RouterDraftRow {
   id: string
@@ -513,28 +505,6 @@ export async function receiveRouterBatch(
   return receiveRouterBatchResultSchema.parse(response.data)
 }
 
-export async function issueRouterFloat(
-  scope: IdentityScopeRef,
-  input: {
-    technicianProfileId: string
-    warehouseId: string
-    equipmentAssetIds: string[]
-    issueCondition: string
-  },
-): Promise<IssueRouterFloatResult> {
-  const check = currentSession(scope)
-  check()
-  const response = await getSupabaseClient().rpc('rpc_issue_router_float', {
-    p_technician_profile_id: input.technicianProfileId,
-    p_warehouse_id: input.warehouseId,
-    p_equipment_asset_ids: input.equipmentAssetIds,
-    p_issue_condition: input.issueCondition.trim() || 'Good working order',
-  })
-  check()
-  if (response.error) throw mapRpcError(response.error, 'Could not issue routers to technician.')
-  return issueRouterFloatResultSchema.parse(response.data)
-}
-
 export async function cancelRouterHandover(
   scope: IdentityScopeRef,
   custodyId: string,
@@ -777,4 +747,62 @@ export async function recordRouterSwap(
   })
   check()
   if (error) throw mapRpcError(error, 'Could not record the router swap.')
+}
+
+const requestUnit = z.object({ id: z.string().uuid(), serial_number: z.string() })
+const requestCatalogItem = z.object({
+  warehouse_id: z.string().uuid(), warehouse_name: z.string(), model_name: z.string(),
+  available: z.number().int().nonnegative(),
+})
+const requisitionStatus = z.enum(['requested', 'approved', 'handed_over', 'declined', 'cancelled'])
+const requisitionsSchema = z.object({
+  remaining: z.number().int().nonnegative(),
+  catalog: requestCatalogItem.array(),
+  units: requestUnit.extend({ warehouse_id: z.string().uuid(), model_name: z.string() }).array(),
+  requests: z.object({
+    id: z.string().uuid(), technician_name: z.string(), warehouse_id: z.string().uuid(),
+    warehouse_name: z.string(), model_name: z.string(), quantity: z.number().int().positive(),
+    status: requisitionStatus, selected_units: requestUnit.array(),
+    requested_at: z.string(), approved_at: z.string().nullable(), handed_over_at: z.string().nullable(),
+  }).array(),
+})
+
+export type RouterRequisitions = z.infer<typeof requisitionsSchema>
+export type RouterRequisition = RouterRequisitions['requests'][number]
+export type RouterRequisitionAction = 'approve' | 'replace' | 'handover' | 'decline' | 'cancel'
+
+export async function readRouterRequisitions(scope: IdentityScopeRef, warehouse: boolean, signal: AbortSignal) {
+  const check = currentSession(scope)
+  check(signal)
+  const response = await getSupabaseClient().rpc('rpc_read_router_requisitions', { p_warehouse: warehouse }).abortSignal(signal)
+  check(signal)
+  if (response.error) throw mapRpcError(response.error, 'Could not load router requests.')
+  return requisitionsSchema.parse(response.data)
+}
+
+export async function submitRouterRequisition(scope: IdentityScopeRef, request: {
+  id: string; warehouseId: string; model: string; quantity: number
+}) {
+  const check = currentSession(scope)
+  check()
+  const response = await getSupabaseClient().rpc('rpc_submit_router_requisition', {
+    p_id: request.id, p_warehouse_id: request.warehouseId, p_model: request.model, p_quantity: request.quantity,
+  })
+  check()
+  if (response.error) throw mapRpcError(response.error, 'Could not send router request.')
+  return requisitionStatus.parse(response.data)
+}
+
+export async function manageRouterRequisition(
+  scope: IdentityScopeRef, id: string, action: RouterRequisitionAction, assets: string[] | null = null, expectedAssets?: string[],
+) {
+  const check = currentSession(scope)
+  check()
+  const response = await getSupabaseClient().rpc('rpc_manage_router_requisition', {
+    p_id: id, p_action: action, p_assets: assets,
+    ...(expectedAssets ? { p_expected_assets: expectedAssets } : {}),
+  })
+  check()
+  if (response.error) throw mapRpcError(response.error, 'Could not update router request.')
+  return requisitionStatus.parse(response.data)
 }

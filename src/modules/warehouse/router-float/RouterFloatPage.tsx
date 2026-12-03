@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, Clock, FileSpreadsheet, PackagePlus, Route
 import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 
 import { routerName } from './routerName'
+import { WarehouseRouterRequests } from './RouterRequisitions'
 import { EmptyState } from '@/components/patterns/EmptyState'
 import { KpiCard } from '@/components/patterns/KpiCard'
 import { PageHeader } from '@/components/patterns/PageHeader'
@@ -21,7 +22,6 @@ import {
   ROUTER_FLOAT_CAP,
   cancelRouterHandover,
   checkExistingRouterIdentifiers,
-  issueRouterFloat,
   parseRouterBatchText,
   parseRouterBatchWorkbookRows,
   readRouterFloatOverview,
@@ -212,41 +212,16 @@ function FloatIssuancePanel({
 }) {
   const { toast } = useToast()
   const queryClient = useQueryClient()
-  const [selectedTechId, setSelectedTechId] = useState('')
-  const [selectedWarehouseId, setSelectedWarehouseId] = useState('')
-  const [issueCondition, setIssueCondition] = useState('Good working order')
-  const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([])
-  const [availableSearch, setAvailableSearch] = useState('')
   const [params] = useSearchParams()
   const [activeSearch, setActiveSearch] = useState(() => params.get('serial')?.slice(0, 100) ?? '')
   const [stateFilter, setStateFilter] = useState<StateFilter>('all')
   const [returnTarget, setReturnTarget] = useState<ActiveFloatRouter | null>(null)
-  const [actionError, setActionError] = useState<string>()
 
   const overviewQuery = useQuery({
     queryKey: ['warehouse', 'router-float', 'overview', scope.identityKey, scope.authEpoch],
     queryFn: ({ signal }) => readRouterFloatOverview(scope, signal),
     enabled: scope.isAuthReady && Boolean(scope.identityKey),
     retry: false,
-  })
-
-  const issueMutation = useMutation({
-    mutationFn: () =>
-      issueRouterFloat(scope, {
-        technicianProfileId: selectedTechId,
-        warehouseId: effectiveWarehouseId,
-        equipmentAssetIds: selectedAssetIds,
-        issueCondition,
-      }),
-    onSuccess: () => {
-      setSelectedAssetIds([])
-      setActionError(undefined)
-      void queryClient.invalidateQueries({ queryKey: ['warehouse'] })
-      toast('Routers issued — awaiting technician counter confirmation', { tone: 'success' })
-    },
-    onError: (err) => {
-      if (!isAbortError(err)) setActionError(extractErrorMessage(err))
-    },
   })
 
   const cancelMutation = useMutation({
@@ -261,20 +236,6 @@ function FloatIssuancePanel({
   })
 
   const overview = overviewQuery.data
-  const effectiveWarehouseId = selectedWarehouseId || warehouses[0]?.id || ''
-  const selectedTech = overview?.technicians.find((t) => t.profile_id === selectedTechId) ?? null
-  const remainingSlots = selectedTech?.remaining_slots ?? ROUTER_FLOAT_CAP
-
-  const availableInWarehouse = useMemo(() => {
-    const term = availableSearch.trim().toLowerCase()
-    return (overview?.available_routers ?? []).filter((r) => {
-      if (effectiveWarehouseId && r.warehouse_id !== effectiveWarehouseId) return false
-      if (!term) return true
-      return [r.model_name, r.serial_number, r.mac_address]
-        .some((v) => v?.toLowerCase().includes(term))
-    })
-  }, [overview?.available_routers, effectiveWarehouseId, availableSearch])
-
   const filteredActive = useMemo(() => {
     const term = activeSearch.trim().toLowerCase()
     return [...(overview?.active_float ?? []), ...(overview?.collected_returns ?? [])].filter((row) => {
@@ -284,15 +245,6 @@ function FloatIssuancePanel({
         .some((v) => v?.toLowerCase().includes(term))
     })
   }, [overview?.active_float, overview?.collected_returns, stateFilter, activeSearch])
-
-  function toggleRouter(id: string) {
-    setActionError(undefined)
-    setSelectedAssetIds((prev) => {
-      if (prev.includes(id)) return prev.filter((item) => item !== id)
-      if (prev.length >= remainingSlots) return prev
-      return [...prev, id]
-    })
-  }
 
   if (overviewQuery.isPending) {
     return <p role="status" className="text-sm text-muted">Loading router float inventory…</p>
@@ -322,6 +274,8 @@ function FloatIssuancePanel({
         <KpiCard title="Pending counter pickup" value={String(pendingCount)} icon={<Clock size={18} />} tone="amber" />
         <KpiCard title="Faulty pending return" value={String(faultyCount)} icon={<AlertTriangle size={18} />} tone="rose" />
       </div>
+
+      {canIssue && <WarehouseRouterRequests key={scope.identityKey} scope={scope} />}
 
       {/* Technician Cap Overview */}
       <section className={cardClass} aria-labelledby="tech-float-caps-heading">
@@ -363,141 +317,6 @@ function FloatIssuancePanel({
           </div>
         )}
       </section>
-
-      {/* Direct Issuance Form */}
-      {canIssue && (
-        <section className={cardClass} aria-labelledby="issue-float-heading">
-          <div>
-            <h2 id="issue-float-heading" className="font-display text-base font-semibold text-ink">
-              Issue routers to technician float
-            </h2>
-            <p className="text-xs text-muted">
-              Select an eligible Service Technician and up to {cap} available routers. The technician confirms receipt at the counter.
-            </p>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <FormGroup label="Warehouse" htmlFor="float-issue-warehouse" required>
-              <select
-                id="float-issue-warehouse"
-                className={selectClass}
-                value={effectiveWarehouseId}
-                disabled={issueMutation.isPending}
-                onChange={(e) => {
-                  setSelectedWarehouseId(e.target.value)
-                  setSelectedAssetIds([])
-                }}
-              >
-                {warehouses.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.code} · {w.name}
-                  </option>
-                ))}
-              </select>
-            </FormGroup>
-
-            <FormGroup label="Service Technician" htmlFor="float-issue-tech" required>
-              <select
-                id="float-issue-tech"
-                className={selectClass}
-                value={selectedTechId}
-                disabled={issueMutation.isPending}
-                onChange={(e) => {
-                  setSelectedTechId(e.target.value)
-                  setSelectedAssetIds([])
-                  setActionError(undefined)
-                }}
-              >
-                <option value="">Select technician</option>
-                {technicians.map((t) => (
-                  <option key={t.profile_id} value={t.profile_id} disabled={t.remaining_slots === 0}>
-                    {t.display_name} ({t.active_total}/{cap} used · {t.remaining_slots} left)
-                  </option>
-                ))}
-              </select>
-            </FormGroup>
-
-            <FormGroup label="Condition at handover" htmlFor="float-issue-condition">
-              <Input
-                id="float-issue-condition"
-                value={issueCondition}
-                disabled={issueMutation.isPending}
-                onChange={(e) => setIssueCondition(e.target.value)}
-                maxLength={500}
-              />
-            </FormGroup>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Input
-                aria-label="Filter available routers"
-                placeholder="Search available routers by model, serial, or MAC…"
-                value={availableSearch}
-                onChange={(e) => setAvailableSearch(e.target.value)}
-                className="max-w-sm"
-              />
-              <span className="text-xs font-medium text-soft">
-                {selectedTech
-                  ? `Selected ${selectedAssetIds.length} of ${remainingSlots} remaining slot(s)`
-                  : 'Choose a technician to pick routers'}
-              </span>
-            </div>
-
-            {availableInWarehouse.length === 0 ? (
-              <p className="rounded-md border border-line bg-canvas p-3 text-xs text-muted">
-                No available CPE routers in this warehouse. Receive a supplier batch on the Receive tab first.
-              </p>
-            ) : (
-              <div className="max-h-60 overflow-y-auto rounded-lg border border-line divide-y divide-line">
-                {availableInWarehouse.map((router) => {
-                  const checked = selectedAssetIds.includes(router.id)
-                  const disabled =
-                    !selectedTech ||
-                    issueMutation.isPending ||
-                    (!checked && selectedAssetIds.length >= remainingSlots)
-                  return (
-                    <label
-                      key={router.id}
-                      className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm hover:bg-canvas"
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={disabled}
-                          onChange={() => toggleRouter(router.id)}
-                        />
-                        <span className="truncate font-medium text-ink">{routerName(router.model_name)}</span>
-                        <span className="font-mono text-xs text-soft">{router.serial_number}</span>
-                        {router.mac_address && (
-                          <span className="hidden sm:inline font-mono text-xs text-muted">
-                            {router.mac_address}
-                          </span>
-                        )}
-                      </span>
-                      <span className="text-xs text-muted shrink-0">{router.warehouse_name ?? 'Depot'}</span>
-                    </label>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-
-          {actionError && <FieldError>{actionError}</FieldError>}
-
-          <div className="flex items-center justify-end gap-2">
-            <Button
-              type="button"
-              loading={issueMutation.isPending}
-              disabled={!selectedTechId || !effectiveWarehouseId || selectedAssetIds.length === 0}
-              onClick={() => issueMutation.mutate()}
-            >
-              Issue {selectedAssetIds.length > 0 ? `${selectedAssetIds.length} ` : ''}router(s) to float
-            </Button>
-          </div>
-        </section>
-      )}
 
       {/* Active Handovers & Faulty Returns */}
       <section className={cardClass} aria-labelledby="active-float-heading">
@@ -1175,7 +994,7 @@ export function RouterFloatPage() {
               leftIcon={<Router className="h-4 w-4" />}
               onClick={() => setTab('float')}
             >
-              {canIssue ? 'Float & Issuance' : 'Router Float'}
+              {canIssue ? 'Requests & Float' : 'Router Float'}
             </Button>
             <Button
               type="button"

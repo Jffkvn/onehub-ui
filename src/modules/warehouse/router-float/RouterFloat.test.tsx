@@ -62,6 +62,30 @@ function rpcResult(data: unknown, error: { code?: string; message?: string } | n
   }
 }
 
+describe('Router requisitions', () => {
+  it('lets the technician request an available model by quantity', async () => {
+    const warehouse = '9f320000-0000-4000-8000-000000000001'
+    mocks.permissions = ['service_visits.work_assigned']
+    mocks.rpc.mockImplementation((name: string) => {
+      if (name === 'rpc_read_router_requisitions') {
+        return rpcResult({ requests: [], units: [], remaining: 2, catalog: [
+          { warehouse_id: warehouse, warehouse_name: 'Main Store', model_name: 'Fiber Router', available: 3 },
+        ] })
+      }
+      if (name === 'rpc_submit_router_requisition') return rpcResult('requested')
+      return rpcResult(null)
+    })
+    mountWithProviders(<MyRouterFloatPage />)
+    await screen.findByRole('option', { name: /Fiber Router/ })
+    fireEvent.change(screen.getByLabelText('Router model'), { target: { value: warehouse + ':Fiber Router' } })
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send router request' }))
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith('rpc_submit_router_requisition', expect.objectContaining({
+      p_warehouse_id: warehouse, p_model: 'Fiber Router', p_quantity: 2,
+    })))
+  })
+})
+
 describe('Router batch parser & inline duplicate validation', () => {
   it('parses mixed models and bare USB-scanner serial lines, then catches and clears duplicates after inline edit', () => {
     const raw = [
@@ -185,8 +209,25 @@ describe('RouterFloatPage warehouse workflow', () => {
     })
   })
 
-  it('enforces remaining cap slots during issuance, cancels pending handover, and confirms faulty return', async () => {
-    mocks.rpc.mockImplementation((name: string) => {
+  it('approves exact serials, records a separate handover and supports prior pickups and returns', async () => {
+    const requestId = '45444444-4444-4444-8444-444444444445'
+    let status = 'requested'
+    const serial = { id: asset1, serial_number: 'HW-NEW-01', model_name: 'Huawei HG8245H5', warehouse_id: whId }
+
+    mocks.rpc.mockImplementation((name: string, args?: { p_action: string }) => {
+      if (name === 'rpc_read_router_requisitions') return rpcResult({
+        catalog: [], remaining: 0, units: status === 'requested' ? [serial, { ...serial, id: asset2, serial_number: 'HW-NEW-02' }] : [],
+        requests: [{
+          id: requestId, technician_name: 'Kato Brian', warehouse_id: whId, warehouse_name: 'HQ Depot',
+          quantity: 1, model_name: serial.model_name, status, selected_units: status === 'requested' ? [] : [serial],
+          requested_at: '2026-11-25T07:00:00Z', approved_at: null, handed_over_at: null,
+        }],
+      })
+      if (name === 'rpc_manage_router_requisition') {
+        status = args?.p_action === 'approve' ? 'approved' : 'handed_over'
+        return rpcResult(status)
+      }
+
       if (name === 'rpc_list_router_float_overview') {
         return rpcResult({
           cap: 5,
@@ -264,25 +305,29 @@ describe('RouterFloatPage warehouse workflow', () => {
     expect(await screen.findByText('4 / 5')).toBeInTheDocument()
     expect(screen.getAllByText('Kato Brian').length).toBeGreaterThanOrEqual(1)
 
-    // Select technician with 1 remaining slot
-    fireEvent.change(screen.getByLabelText(/^Service Technician/i), { target: { value: techId } })
-    expect(screen.getByText('Selected 0 of 1 remaining slot(s)')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'Select serials & approve' }))
+    const approval = screen.getByRole('dialog', { name: 'Approve router request' })
+    fireEvent.change(within(approval).getByRole('searchbox'), { target: { value: 'W-NEW-0' } })
+    fireEvent.click(within(approval).getByRole('checkbox', { name: 'HW-NEW-01' }))
+    expect(within(approval).getByText('1 of 1 selected')).toBeInTheDocument()
+    expect(within(approval).getByRole('checkbox', { name: 'HW-NEW-02' })).toBeDisabled()
+    fireEvent.click(within(approval).getByRole('button', { name: 'Approve router request' }))
+    await waitFor(() => expect(approval).not.toBeInTheDocument())
+    expect(mocks.rpc).toHaveBeenCalledWith('rpc_manage_router_requisition', {
+      p_id: requestId, p_action: 'approve', p_assets: [asset1],
+    })
 
-    const firstBox = screen.getByLabelText(/HW-NEW-01/)
-    const secondBox = screen.getByLabelText(/HW-NEW-02/)
-    fireEvent.click(firstBox)
-    expect(firstBox).toBeChecked()
-    expect(secondBox).toBeDisabled()
-
-    fireEvent.click(screen.getByRole('button', { name: /Issue 1 router\(s\) to float/i }))
-    await waitFor(() =>
-      expect(mocks.rpc).toHaveBeenCalledWith('rpc_issue_router_float', {
-        p_technician_profile_id: techId,
-        p_warehouse_id: whId,
-        p_equipment_asset_ids: [asset1],
-        p_issue_condition: 'Good working order',
-      }),
-    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark handed over' }))
+    const handover = screen.getByRole('dialog', { name: 'Mark handed over' })
+    expect(within(handover).getByText('HW-NEW-01')).toBeInTheDocument()
+    expect(within(handover).getByRole('button', { name: 'Mark handed over' })).toBeDisabled()
+    fireEvent.click(within(handover).getByRole('checkbox'))
+    fireEvent.click(within(handover).getByRole('button', { name: 'Mark handed over' }))
+    await waitFor(() => expect(handover).not.toBeInTheDocument())
+    expect(within(screen.getByRole('region', { name: 'Warehouse router requests' })).getByText('Handed over')).toBeInTheDocument()
+    expect(mocks.rpc).toHaveBeenCalledWith('rpc_manage_router_requisition', {
+      p_id: requestId, p_action: 'handover', p_assets: [asset1],
+    })
 
     // Cancel pending handover
     fireEvent.click(screen.getByRole('button', { name: 'Cancel handover' }))

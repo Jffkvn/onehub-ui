@@ -1,3 +1,4 @@
+import { TechnicianRouterRequests } from './RouterRequisitions'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Clock, Router, Wrench } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
@@ -137,7 +138,7 @@ export function MyRouterFloatPage() {
       <PageHeader
         eyebrow="Service Ops"
         title="My Router Float"
-        subtitle="Confirm warehouse pickups, manage your 5-router float, or report a faulty CPE router."
+        subtitle="Request routers, check pickup status, and manage your five-router float."
         actions={
           <Link to="/services/my-jobs">
             <Button type="button" variant="outline" size="sm" leftIcon={<Wrench className="h-4 w-4" />}>
@@ -146,6 +147,10 @@ export function MyRouterFloatPage() {
           </Link>
         }
       />
+
+      {auth.access?.permissionKeys.includes('service_visits.work_assigned') && (
+        <TechnicianRouterRequests key={scope.identityKey} scope={scope} />
+      )}
 
       {floatQuery.isPending ? (
         <p role="status" className="text-sm text-muted">Loading your router float…</p>
