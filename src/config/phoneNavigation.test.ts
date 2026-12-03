@@ -81,7 +81,7 @@ describe('phoneNavigation', () => {
     expect(newReqChrome.isTabRoot).toBe(false)
     expect(newReqChrome.activeTabPath).toBe('/services/intake')
     expect(newReqChrome.fallbackBackPath).toBe('/services/intake')
-    expect(newReqChrome.headerTitle).toBe('New Request')
+    expect(newReqChrome.headerTitle).toBe('New Ticket')
 
     const techTabs = getPhoneTabs(MOCK_ROLE_PERMISSIONS.service_technician, ['service_technician'])
     const jobDetailChrome = resolvePhoneChrome('/services/requests/123', techTabs)

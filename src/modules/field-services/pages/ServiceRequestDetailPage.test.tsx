@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -13,6 +13,7 @@ const mockCompleteVisit = vi.fn()
 const mockLogContribution = vi.fn()
 const mockRetryUrgent = vi.fn()
 const mockReissueUrgent = vi.fn()
+const mockSetProviderReference = vi.fn()
 
 vi.mock('@/modules/auth/AuthProvider', () => ({
   useAuth: () => mockUseAuth() as unknown,
@@ -37,6 +38,7 @@ vi.mock('../api/services', async () => {
       isLoading: false,
     }),
     useDispatchCandidates: () => ({ data: [], isLoading: false }),
+    useSetServiceProviderReference: () => ({ mutateAsync: mockSetProviderReference, isPending: false }),
     useSubmitServiceRequest: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useAcceptServiceRequest: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useStartServiceVisit: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -138,7 +140,45 @@ describe('ServiceRequestDetailPage', () => {
     mockLogContribution.mockReset()
   })
 
-  it('explains service activity in a sentence with the actor', async () => {
+  it('shows a dispatch-ready status summary using the saved workflow and lead', () => {
+    mockUseAuth.mockReturnValue({
+      status: 'authenticated', session: { userId: ACTOR_ID },
+      access: { profile: { id: ACTOR_ID }, roleKeys: ['service_desk'], permissionKeys: ['service_requests.read'] },
+    })
+    mockUseDetail.mockReturnValue({ data: makeDetail({ status: 'work_completed' }), isLoading: false, isError: false })
+    renderDetail()
+    expect(screen.getByRole('heading', { name: 'Current status' })).toBeInTheDocument()
+    expect(screen.getByText('Work completed · Awaiting coordinator review')).toBeInTheDocument()
+    expect(screen.getByText('Coordinator reviews the completed visit')).toBeInTheDocument()
+  })
+
+  it('lets Service Desk attach a provider ticket number after dispatch', async () => {
+    mockUseAuth.mockReturnValue({
+      status: 'authenticated', session: { userId: ACTOR_ID },
+      access: {
+        profile: { id: ACTOR_ID },
+        roleKeys: ['service_desk'],
+        permissionKeys: ['service_requests.read', 'service_requests.intake'],
+      },
+    })
+    mockUseDetail.mockReturnValue({
+      data: makeDetail({ status: 'submitted', viewer_scope: 'full', provider_reference: null }),
+      isLoading: false,
+      isError: false,
+    })
+    mockSetProviderReference.mockResolvedValueOnce({ result: { version: 4 } })
+    renderDetail()
+    fireEvent.click(screen.getByRole('button', { name: 'Add provider reference' }))
+    const dialog = screen.getByRole('dialog', { name: 'Provider reference' })
+    fireEvent.change(within(dialog).getByLabelText('Provider ticket number'), { target: { value: 'LT-405' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save reference' }))
+    await waitFor(() => expect(mockSetProviderReference).toHaveBeenCalledWith({
+      id: BASE_ID, reference: 'LT-405', expectedVersion: 3,
+    }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  })
+
+  it('explains service activity in a sentence with the actor', () => {
     mockUseAuth.mockReturnValue({
       status: 'authenticated', session: { userId: ACTOR_ID },
       access: { profile: { id: ACTOR_ID }, roleKeys: ['service_coordinator'], permissionKeys: ['service_requests.read'] },
@@ -152,7 +192,7 @@ describe('ServiceRequestDetailPage', () => {
       }] }),
     })
     renderDetail()
-    expect(await screen.findByText('Engineer Alpha started a site visit')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Service activity' })).getByText('Engineer Alpha started a site visit')).toBeInTheDocument()
     expect(screen.queryByText(/→ in_progress/)).not.toBeInTheDocument()
   })
 

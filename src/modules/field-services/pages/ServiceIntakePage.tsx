@@ -21,6 +21,7 @@ import {
   type ServiceReceivedSource,
   type ServiceRequestStatus,
   type ServiceRequestType,
+  formatServiceLocation,
 } from '../schemas/services'
 import {
   assertProtectedSessionCurrent,
@@ -47,8 +48,9 @@ import {
   ServiceTypeBadge,
 } from '../components/ServiceBadges'
 
-function toLocalDatetimeInputValue(iso?: string | null): string {
-  const date = iso ? new Date(iso) : new Date()
+function toLocalDatetimeInputValue(iso: string | null): string {
+  if (!iso) return ''
+  const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
@@ -76,6 +78,7 @@ export function ServiceIntakePage() {
   const rawQueue = searchParams.get('queue')
   const intakeQueues = ['draft', 'queued', 'ongoing', 'ready_to_report', 'reported_to_provider'] as const
   type IntakeQueue = 'all' | typeof intakeQueues[number]
+  const ticketSearch = searchParams.get('ticket') ?? ''
   const queueFilter: IntakeQueue = intakeQueues.find((queue) => queue === rawQueue) ?? 'all'
   const rawQueuePage = Number.parseInt(searchParams.get('queuePage') ?? '1', 10)
   const queuePage = Number.isFinite(rawQueuePage) && rawQueuePage > 0 ? rawQueuePage : 1
@@ -91,7 +94,7 @@ export function ServiceIntakePage() {
   const [requestType, setRequestType] = useState<ServiceRequestType>('installation')
   const [priority, setPriority] = useState<ServicePriority>('normal')
   const [receivedSource, setReceivedSource] = useState<ServiceReceivedSource>('provider_email')
-  const [providerReceivedAt, setProviderReceivedAt] = useState(() => toLocalDatetimeInputValue())
+  const [providerReceivedAt, setProviderReceivedAt] = useState('')
   const [providerDeadlineAt, setProviderDeadlineAt] = useState('')
   const [siteName, setSiteName] = useState('')
   const [areaLabel, setAreaLabel] = useState('')
@@ -116,7 +119,8 @@ export function ServiceIntakePage() {
   const draftDetailQuery = useServiceRequestDetail(draftParamId ?? undefined, Boolean(draftParamId))
   const listQuery = useServiceRequests(
     {
-      statuses: queues[queueFilter],
+      statuses: ticketSearch.trim() && queueFilter === 'all' ? undefined : queues[queueFilter],
+      ...(ticketSearch.trim() ? { search: ticketSearch.trim() } : {}),
       limit: INTAKE_PAGE_SIZE,
       offset: (queuePage - 1) * INTAKE_PAGE_SIZE,
     },
@@ -182,7 +186,7 @@ export function ServiceIntakePage() {
     setRequestType('installation')
     setPriority('normal')
     setReceivedSource('provider_email')
-    setProviderReceivedAt(toLocalDatetimeInputValue())
+    setProviderReceivedAt('')
     setProviderDeadlineAt('')
     setSiteName('')
     setAreaLabel('')
@@ -198,15 +202,12 @@ export function ServiceIntakePage() {
   }
 
   const validateFields = (): string | null => {
-    if (providerName.trim().length < 2) return 'Internet provider name must be at least 2 characters.'
-    if (providerReference.trim().length < 2) return 'Provider reference is required.'
-    if (siteName.trim().length < 2) return 'Site / building name is required.'
+    if (providerReference.trim().length === 1) return 'Enter at least two characters for the provider reference.'
     if (areaLabel.trim().length < 2) return 'Area / neighbourhood label is required.'
     if (physicalAddress.trim().length < 3) return 'Physical address (at least 3 chars) is required.'
     if (customerContactName.trim().length < 2) return 'Customer contact name is required.'
     if (customerContactPhone.trim().length < 5) return 'Customer contact phone (at least 5 chars) is required.'
     if (summary.trim().length < 5) return 'Work summary (at least 5 characters) is required.'
-    if (!toIsoStringOrNull(providerReceivedAt)) return 'Provider received timestamp is required.'
     return null
   }
 
@@ -217,9 +218,9 @@ export function ServiceIntakePage() {
       setFormError(validationErr)
       return
     }
-    const receivedIso = toIsoStringOrNull(providerReceivedAt)!
+    const receivedIso = toIsoStringOrNull(providerReceivedAt)
     const deadlineIso = providerDeadlineAt ? toIsoStringOrNull(providerDeadlineAt) : null
-    if (deadlineIso && new Date(deadlineIso).getTime() < new Date(receivedIso).getTime()) {
+    if (deadlineIso && receivedIso && new Date(deadlineIso).getTime() < new Date(receivedIso).getTime()) {
       setFormError('Provider target date/time cannot be earlier than Provider Received timestamp.')
       return
     }
@@ -239,11 +240,11 @@ export function ServiceIntakePage() {
 
       const saveEnv = await saveMutation.mutateAsync({
         id: editingId,
-        providerName: providerName.trim(),
-        providerReference: providerReference.trim(),
+        providerName: providerName.trim() || null,
+        providerReference: providerReference.trim() || null,
         requestType,
         priority,
-        siteName: siteName.trim(),
+        siteName: siteName.trim() || null,
         areaLabel: areaLabel.trim(),
         physicalAddress: physicalAddress.trim(),
         accessInstructions: accessInstructions.trim() || null,
@@ -287,8 +288,8 @@ export function ServiceIntakePage() {
         )
         toast(
           submitEnv.replayed
-            ? 'Service request already submitted to Dispatch'
-            : 'Service request submitted for dispatch',
+            ? 'Ticket already submitted to Dispatch'
+            : 'Ticket submitted to Dispatch',
           { tone: 'success' },
         )
         resetForm()
@@ -313,7 +314,7 @@ export function ServiceIntakePage() {
   const intakeQueueRows = listQuery.data?.rows ?? []
   const totalQueueCount = listQuery.data?.total_count ?? intakeQueueRows.length
 
-  const formHeading = editingId ? 'Edit Draft Request' : 'New Request'
+  const formHeading = editingId ? 'Edit Draft Ticket' : 'New Ticket'
 
   return (
     <div className="space-y-6">
@@ -344,7 +345,7 @@ export function ServiceIntakePage() {
                   void navigate('/services/intake/new')
                 }}
               >
-                New Request
+                New Ticket
               </Button>
             )}
             {canIntake && showForm && (
@@ -371,25 +372,9 @@ export function ServiceIntakePage() {
       {canIntake && showForm && (
         <div className="rounded-lg border border-line bg-surface p-5 shadow-xs space-y-5">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <FormGroup label="Provider / ISP Name" required>
-              <Input
-                value={providerName}
-                onChange={(e) => setProviderName(e.target.value)}
-                placeholder="e.g. Roke Telkom"
-              />
-            </FormGroup>
-            <FormGroup label="Provider Ticket Reference" required>
-              <Input
-                value={providerReference}
-                onChange={(e) => {
-                  setProviderReference(e.target.value)
-                  setDuplicateWarning(null)
-                }}
-                placeholder="e.g. RK-99812"
-              />
-            </FormGroup>
-            <FormGroup label="Intake Source" required>
+            <FormGroup label="Intake Source" htmlFor="ticket-source" required>
               <Select
+                id="ticket-source"
                 value={receivedSource}
                 onValueChange={(v) => setReceivedSource(v as ServiceReceivedSource)}
                 options={SERVICE_RECEIVED_SOURCES.map((src) => ({
@@ -398,8 +383,9 @@ export function ServiceIntakePage() {
                 }))}
               />
             </FormGroup>
-            <FormGroup label="Service Category" required>
+            <FormGroup label="Service Category" htmlFor="ticket-category" required>
               <Select
+                id="ticket-category"
                 value={requestType}
                 onValueChange={(v) => setRequestType(v as ServiceRequestType)}
                 options={SERVICE_REQUEST_TYPES.map((t) => ({
@@ -408,8 +394,9 @@ export function ServiceIntakePage() {
                 }))}
               />
             </FormGroup>
-            <FormGroup label="Priority" required>
+            <FormGroup label="Priority" htmlFor="ticket-priority" required>
               <Select
+                id="ticket-priority"
                 value={priority}
                 onValueChange={(v) => setPriority(v as ServicePriority)}
                 options={SERVICE_PRIORITIES.map((p) => ({
@@ -418,43 +405,25 @@ export function ServiceIntakePage() {
                 }))}
               />
             </FormGroup>
-            <FormGroup label="Provider Received At" required>
+            <FormGroup label="Area / Neighbourhood" htmlFor="ticket-area" required>
               <Input
-                type="datetime-local"
-                value={providerReceivedAt}
-                onChange={(e) => setProviderReceivedAt(e.target.value)}
-              />
-            </FormGroup>
-            <FormGroup label="Provider Target Date/Time (Optional)">
-              <Input
-                type="datetime-local"
-                value={providerDeadlineAt}
-                onChange={(e) => setProviderDeadlineAt(e.target.value)}
-              />
-            </FormGroup>
-            <FormGroup label="Site / Building Name" required>
-              <Input
-                value={siteName}
-                onChange={(e) => setSiteName(e.target.value)}
-                placeholder="e.g. Acacia Mall Wing B"
-              />
-            </FormGroup>
-            <FormGroup label="Area / Neighbourhood (Safe Display Label)" required>
-              <Input
+                id="ticket-area"
                 value={areaLabel}
                 onChange={(e) => setAreaLabel(e.target.value)}
                 placeholder="e.g. Kololo"
               />
             </FormGroup>
-            <FormGroup label="Customer Contact Name" required>
+            <FormGroup label="Customer Contact Name" htmlFor="ticket-contact-name" required>
               <Input
+                id="ticket-contact-name"
                 value={customerContactName}
                 onChange={(e) => setCustomerContactName(e.target.value)}
-                placeholder="Site contact full name"
+                placeholder="Customer contact full name"
               />
             </FormGroup>
-            <FormGroup label="Customer Contact Phone" required>
+            <FormGroup label="Customer Contact Phone" htmlFor="ticket-contact-phone" required>
               <Input
+                id="ticket-contact-phone"
                 value={customerContactPhone}
                 onChange={(e) => setCustomerContactPhone(e.target.value)}
                 placeholder="+256 7XX XXX XXX"
@@ -463,41 +432,71 @@ export function ServiceIntakePage() {
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
-            <FormGroup label="Physical Street Address & Landmark" required>
+            <FormGroup label="Service Address & Landmark" htmlFor="ticket-address" required>
               <Textarea
+                id="ticket-address"
                 value={physicalAddress}
                 onChange={(e) => setPhysicalAddress(e.target.value)}
                 placeholder="Plot, floor, suite, gate directions..."
               />
             </FormGroup>
-            <FormGroup label="Site Access Instructions (Optional)">
+            <FormGroup label="Access Instructions (Optional)" htmlFor="ticket-access">
               <Textarea
+                id="ticket-access"
                 value={accessInstructions}
                 onChange={(e) => setAccessInstructions(e.target.value)}
-                placeholder="Security gate desk clearance, landlord contact..."
+                placeholder="e.g. Call on arrival or use the side gate"
               />
             </FormGroup>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <FormGroup label="Work Summary / Scope" required>
+          <div>
+            <FormGroup label="Work Needed" htmlFor="ticket-work" required>
               <Textarea
+                id="ticket-work"
                 value={summary}
                 onChange={(e) => setSummary(e.target.value)}
                 placeholder="Describe installation work or fault symptoms..."
               />
             </FormGroup>
-            <FormGroup
-              label="Internal Intake Notes (Hidden from Field Crew)"
-              hint="Visible to Service Desk & Coordinators only."
-            >
-              <Textarea
-                value={intakeInternalNotes}
-                onChange={(e) => setIntakeInternalNotes(e.target.value)}
-                placeholder="ISP account handler, commercial context, special billing note..."
-              />
-            </FormGroup>
           </div>
+
+          <details className="rounded-lg border border-line px-4 py-3">
+            <summary className="cursor-pointer text-sm font-semibold text-ink">Provider details (optional)</summary>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <FormGroup label="Provider Reference" htmlFor="ticket-provider-ref">
+                <Input
+                  id="ticket-provider-ref"
+                  value={providerReference}
+                  maxLength={120}
+                  onChange={(event) => {
+                    setProviderReference(event.target.value)
+                    setDuplicateWarning(null)
+                    setConfirmDuplicate(false)
+                  }}
+                  placeholder="e.g. LT-99812"
+                />
+              </FormGroup>
+              <FormGroup label="Received from Provider" htmlFor="ticket-received-time">
+                <Input
+                  id="ticket-received-time"
+                  aria-label="Received from Provider"
+                  type="datetime-local"
+                  value={providerReceivedAt}
+                  onChange={(event) => setProviderReceivedAt(event.target.value)}
+                />
+              </FormGroup>
+              <FormGroup label="Provider Deadline" htmlFor="ticket-deadline">
+                <Input
+                  id="ticket-deadline"
+                  aria-label="Provider Deadline"
+                  type="datetime-local"
+                  value={providerDeadlineAt}
+                  onChange={(event) => setProviderDeadlineAt(event.target.value)}
+                />
+              </FormGroup>
+            </div>
+          </details>
 
           {duplicateWarning && (
             <div
@@ -561,6 +560,22 @@ export function ServiceIntakePage() {
             </span>
           </div>
 
+          <Input
+            aria-label="Search by ticket number"
+            placeholder="OneHub ticket number or provider reference"
+            type="search"
+            className="sm:max-w-sm"
+            value={ticketSearch}
+            onChange={(event) => {
+              const next = new URLSearchParams(searchParams)
+              if (event.target.value) next.set('ticket', event.target.value)
+              else next.delete('ticket')
+              next.delete('queuePage')
+              next.delete('queue')
+              setSearchParams(next, { replace: true })
+            }}
+          />
+
           <div className="flex flex-wrap gap-2" role="group" aria-label="Filter intake queue">
             {(
               [
@@ -613,7 +628,7 @@ export function ServiceIntakePage() {
                       void navigate('/services/intake/new')
                     }}
                   >
-                    New Request
+                    New Ticket
                   </Button>
                 ) : undefined
               }
@@ -635,12 +650,12 @@ export function ServiceIntakePage() {
                       <ServiceStatusPill status={row.status} />
                     </div>
                     <p className="text-sm font-medium text-ink break-words">
-                      {row.site_name} ({row.area_label}) — {row.provider_name} [{row.provider_reference}]
+                      {formatServiceLocation(row.site_name, row.area_label)} — {row.provider_name}{row.provider_reference && ` · Ref ${row.provider_reference}`}
                     </p>
                     <p className="text-xs text-muted flex flex-wrap gap-x-4 gap-y-1">
-                      <span>
-                        Received: <ServiceTimestamp value={row.provider_received_at} />
-                      </span>
+                      {row.provider_received_at && (
+                        <span>Received: <ServiceTimestamp value={row.provider_received_at} /></span>
+                      )}
                       {row.provider_deadline_at && (
                         <span>
                           Target: <ServiceTimestamp value={row.provider_deadline_at} />

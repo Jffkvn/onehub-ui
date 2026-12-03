@@ -10,6 +10,7 @@ export interface SelectOption {
 }
 
 export interface SelectProps {
+  id?: string
   value?: string
   defaultValue?: string
   onValueChange?: (value: string) => void
@@ -23,6 +24,7 @@ export interface SelectProps {
 const EMPTY_OPTION_SENTINEL = '__onehub_empty__'
 
 export function Select({
+  id,
   value,
   defaultValue,
   onValueChange,
@@ -51,6 +53,7 @@ export function Select({
       disabled={disabled}
     >
       <RadixSelect.Trigger
+        id={id}
         className={cn(
           'flex h-10 w-full items-center justify-between rounded-md border bg-surface px-3 py-2 text-sm text-ink ring-offset-canvas transition-colors placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-emerald focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50',
           isError ? 'border-rose focus:ring-rose' : 'border-line focus:border-emerald',

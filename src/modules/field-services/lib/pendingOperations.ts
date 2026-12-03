@@ -26,6 +26,7 @@ export type PendingServiceOperationType =
   | 'service_save_motorbike'
   | 'service_motorbike_action'
   | 'service_save_draft'
+  | 'service_set_provider_reference'
   | 'service_submit_request'
   | 'service_cancel_request'
   | 'service_accept_request'
@@ -63,6 +64,8 @@ export function formatServiceOperationLabel(opType: PendingServiceOperationType)
       return 'Save Motorbike Handover or Parking'
     case 'service_save_motorbike':
       return 'Save Motorbike'
+    case 'service_set_provider_reference':
+      return 'Save provider reference'
     case 'service_save_draft':
       return 'Save Service Draft'
     case 'service_submit_request':

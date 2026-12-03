@@ -49,14 +49,11 @@ function renderIntake(initialPath = '/services/intake/new') {
 }
 
 function fillIntakeRequiredFields() {
-  fireEvent.change(screen.getByPlaceholderText('e.g. Roke Telkom'), { target: { value: 'Roke Telkom' } })
-  fireEvent.change(screen.getByPlaceholderText('e.g. RK-99812'), { target: { value: 'RK-DUPE-1' } })
-  fireEvent.change(screen.getByPlaceholderText('e.g. Acacia Mall Wing B'), { target: { value: 'Acacia Wing B' } })
   fireEvent.change(screen.getByPlaceholderText('e.g. Kololo'), { target: { value: 'Kololo' } })
   fireEvent.change(screen.getByPlaceholderText('Plot, floor, suite, gate directions...'), {
     target: { value: 'Plot 14 Acacia Ave' },
   })
-  fireEvent.change(screen.getByPlaceholderText('Site contact full name'), { target: { value: 'Jane Doe' } })
+  fireEvent.change(screen.getByPlaceholderText('Customer contact full name'), { target: { value: 'Jane Doe' } })
   fireEvent.change(screen.getByPlaceholderText('+256 7XX XXX XXX'), { target: { value: '+256700111222' } })
   fireEvent.change(screen.getByPlaceholderText('Describe installation work or fault symptoms...'), {
     target: { value: 'Install enterprise fibre drop to suite 4' },
@@ -96,9 +93,28 @@ describe('ServiceIntakePage', () => {
     })
   })
 
+  it('sends a ticket to dispatch without a manually entered provider, reference, site or receipt time', async () => {
+    renderIntake()
+    expect(screen.getByRole('heading', { name: 'New Ticket' })).toBeInTheDocument()
+    fillIntakeRequiredFields()
+    mockSaveDraft.mockResolvedValue({ result: { id: 'ticket-1', internal_code: 'SRV-1', version: 1 } })
+    mockSubmitReq.mockResolvedValue({ result: { id: 'ticket-1', status: 'submitted' } })
+    fireEvent.click(screen.getByRole('button', { name: /Submit to Dispatch/i }))
+    await waitFor(() => expect(mockSubmitReq).toHaveBeenCalledTimes(1))
+    expect(mockSaveDraft).toHaveBeenCalledWith(expect.objectContaining({
+      providerName: null,
+      providerReference: null,
+      siteName: null,
+      providerReceivedAt: null,
+    }))
+  })
+
   it('handles duplicate provider reference warning and requires explicit confirmation before retrying', async () => {
     renderIntake('/services/intake/new')
     fillIntakeRequiredFields()
+
+    fireEvent.click(screen.getByText('Provider details (optional)'))
+    fireEvent.change(screen.getByPlaceholderText('e.g. LT-99812'), { target: { value: 'LT-DUPE-1' } })
 
     mockSaveDraft.mockRejectedValueOnce(
       new Error('PROVIDER_REF_EXISTS: An active request already uses this reference.'),
@@ -293,11 +309,11 @@ describe('ServiceIntakePage', () => {
       }),
       true,
     )
-    const newRequestBtns = screen.getAllByRole('button', { name: 'New Request' })
+    const newRequestBtns = screen.getAllByRole('button', { name: 'New Ticket' })
     expect(newRequestBtns.length).toBeGreaterThanOrEqual(1)
     fireEvent.click(newRequestBtns[0])
     expect(screen.getByTestId('intake-location')).toHaveTextContent('/services/intake/new')
-    expect(screen.getByRole('heading', { level: 1, name: 'New Request' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'New Ticket' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Log New Provider Service Request' })).not.toBeInTheDocument()
   })
 })

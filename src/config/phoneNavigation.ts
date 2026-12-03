@@ -209,7 +209,7 @@ export interface PhoneChromeState {
 }
 
 const DETAIL_TITLES: Array<{ test: (path: string) => boolean; title: string; parentPaths: string[] }> = [
-  { test: (p) => p === '/services/intake/new', title: 'New Request', parentPaths: ['/services/intake'] },
+  { test: (p) => p === '/services/intake/new', title: 'New Ticket', parentPaths: ['/services/intake'] },
   { test: (p) => p.startsWith('/services/requests/'), title: 'Ticket Details', parentPaths: ['/services/my-jobs', '/services/intake', '/services/dispatch'] },
   { test: (p) => p.startsWith('/services/my-float'), title: 'My Router Float', parentPaths: ['/services/my-jobs', '/dashboard'] },
   { test: (p) => p.startsWith('/services/dispatch'), title: 'Dispatch Queue', parentPaths: ['/services/dispatch', '/services/intake'] },

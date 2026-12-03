@@ -3,6 +3,10 @@ import { z } from 'zod'
 export const SERVICE_REQUEST_TYPES = ['installation', 'maintenance'] as const
 export type ServiceRequestType = (typeof SERVICE_REQUEST_TYPES)[number]
 
+export function formatServiceLocation(siteName: string, areaLabel: string): string {
+  return siteName.endsWith(` · ${areaLabel}`) ? siteName : `${siteName} (${areaLabel})`
+}
+
 export const SERVICE_PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const
 export type ServicePriority = (typeof SERVICE_PRIORITIES)[number]
 
@@ -160,14 +164,14 @@ export const serviceRequestListRowSchema = z.object({
   id: z.string().uuid(),
   internal_code: z.string(),
   provider_name: z.string(),
-  provider_reference: z.string(),
+  provider_reference: z.string().nullable(),
   request_type: z.enum(SERVICE_REQUEST_TYPES),
   priority: z.enum(SERVICE_PRIORITIES),
   site_name: z.string(),
   area_label: z.string(),
   status: z.enum(SERVICE_REQUEST_STATUSES),
   received_source: z.enum(SERVICE_RECEIVED_SOURCES),
-  provider_received_at: z.string(),
+  provider_received_at: z.string().nullable(),
   provider_deadline_at: z.string().nullable(),
   submitted_at: z.string().nullable(),
   accepted_at: z.string().nullable(),
@@ -435,7 +439,7 @@ export const serviceRequestDetailSchema = z.object({
   summary: z.string(),
   intake_internal_notes: z.string().nullable().optional(),
   received_source: z.enum(SERVICE_RECEIVED_SOURCES).nullable().optional(),
-  provider_received_at: z.string(),
+  provider_received_at: z.string().nullable(),
   provider_deadline_at: z.string().nullable(),
   status: z.enum(SERVICE_REQUEST_STATUSES),
   created_at: z.string().nullable().optional(),

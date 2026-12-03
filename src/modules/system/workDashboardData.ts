@@ -55,7 +55,7 @@ export function closureStats(rows: readonly Closure[]) {
   for (const row of rows) {
     if (!row.provider_confirmed_at) continue
     const confirmation = Date.parse(row.provider_confirmed_at)
-    const receipt = Date.parse(row.provider_received_at)
+    const receipt = Date.parse(row.provider_received_at ?? '')
     if (!Number.isFinite(confirmation - receipt) || confirmation < receipt) continue
     elapsed += confirmation - receipt
     timed += 1

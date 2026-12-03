@@ -32,6 +32,7 @@ import {
   isServiceRequestOverdue,
   SERVICE_TYPE_LABELS,
   type ServiceRequestListRow,
+  formatServiceLocation,
 } from '@/modules/field-services/schemas/services'
 import { readMyRouterFloat, readRouterFloatOverview } from '@/modules/warehouse/router-float/routerFloatApi'
 
@@ -136,7 +137,7 @@ export function ServiceDeskDashboard({
     <div className="space-y-5">
       <PageHeader title="Service desk" className="[&_h1]:sm:text-2xl" actions={canIntake &&
         <Link to="/services/intake/new" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700">
-          <FilePlus2 aria-hidden="true" className="h-4 w-4" /> New Request
+          <FilePlus2 aria-hidden="true" className="h-4 w-4" /> New Ticket
         </Link>} />
       <section className={cn(panel, 'flex flex-wrap items-center justify-between gap-3', overview.isError
         ? workCardTones.warning : 'border-emerald/25 bg-emerald-tint')} aria-label="Live service queue">
@@ -221,7 +222,7 @@ export function ServiceDeskDashboard({
                       <ServiceStatusPill status={row.status} />
                     </div>
                     <p className="break-words text-base font-medium text-ink">
-                      {row.site_name} ({row.area_label}) — {row.provider_name} [{row.provider_reference}]
+                      {formatServiceLocation(row.site_name, row.area_label)} — {row.provider_name}{row.provider_reference && ` · Ref ${row.provider_reference}`}
                     </p>
                   </div>
                   <Link to={targetPath} className="shrink-0 self-start sm:self-auto">
@@ -413,7 +414,7 @@ export function ServiceCoordinatorDashboard({
                       )}
                     </div>
                     <p className="break-words text-base font-medium text-ink">
-                      {row.site_name} ({row.area_label}) · {row.provider_name}
+                      {formatServiceLocation(row.site_name, row.area_label)} · {row.provider_name}
                     </p>
                     <p className="text-sm text-soft">
                       {row.lead_name ? `Lead: ${row.lead_name}` : 'Unassigned'}
@@ -626,7 +627,7 @@ export function ServiceTechnicianDashboard({
                     )}
                   </div>
                   <p className="break-words text-base font-medium text-ink">
-                    {job.site_name} ({job.area_label}) · {job.provider_name}
+                    {formatServiceLocation(job.site_name, job.area_label)} · {job.provider_name}
                   </p>
                 </div>
                 <Link to={`/services/requests/${job.id}?from=${encodeURIComponent('/dashboard')}`} className="shrink-0 self-start sm:self-auto">

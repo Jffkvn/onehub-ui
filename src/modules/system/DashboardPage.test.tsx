@@ -396,7 +396,7 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
       '/services/intake?queue=reported_to_provider',
     )
 
-    expect(screen.getByRole('link', { name: 'New Request' })).toHaveAttribute('href', '/services/intake/new')
+    expect(screen.getByRole('link', { name: 'New Ticket' })).toHaveAttribute('href', '/services/intake/new')
     expect(screen.getByRole('link', { name: '2 awaiting assignment' })).toHaveAttribute('href', '/services/intake?queue=queued')
     expect(screen.getByRole('link', { name: '7 with the field team' })).toHaveAttribute('href', '/services/intake?queue=ongoing')
     expect(screen.getByText('Yesterday · 25 Nov')).toBeInTheDocument()

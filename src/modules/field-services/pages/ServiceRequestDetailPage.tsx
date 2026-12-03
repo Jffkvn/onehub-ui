@@ -1,3 +1,4 @@
+import { TicketProviderReference, TicketStatus, serviceActivity } from '../components/TicketStatus'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
@@ -33,6 +34,7 @@ import {
   type ServiceRequestDetail,
   type ServiceUrgentFlag,
   type ServiceVisit,
+  formatServiceLocation,
 } from '../schemas/services'
 import {
   extractErrorMessage,
@@ -750,31 +752,6 @@ function AssistantContributionPanel({
   )
 }
 
-const serviceActivity: Record<string, string> = {
-  draft_created: 'created the service request',
-  draft_updated: 'updated the draft request',
-  request_submitted: 'submitted the request for dispatch',
-  request_accepted: 'accepted the request',
-  request_cancelled: 'cancelled the request',
-  crew_assigned: 'assigned a crew',
-  crew_reassigned: 'reassigned the job',
-  visit_superseded_by_reassignment: 'closed the visit when the job was reassigned',
-  assistant_added: 'added an assistant to the crew',
-  visit_started: 'started a site visit',
-  visit_saved: 'saved the visit details',
-  visit_completed: 'completed a site visit',
-  visit_follow_up_required: 'recorded that a follow-up visit is needed',
-  assistant_contribution_logged: 'added notes or evidence to the visit',
-  coordinator_approved: 'approved the completed work',
-  coordinator_requested_rework: 'asked for more work',
-  reported_to_provider: 'reported the work to the provider',
-  provider_confirmed: 'recorded the provider’s confirmation',
-  provider_requested_revisit: 'recorded the provider’s request for another visit',
-  urgent_flag_raised: 'raised an urgent alert',
-  urgent_flag_acknowledged: 'acknowledged the urgent alert',
-  urgent_flag_resolved: 'resolved the urgent alert',
-}
-
 export function ServiceRequestDetailPage() {
   const { id } = useParams<{ id: string }>()
   const [searchParams] = useSearchParams()
@@ -915,10 +892,13 @@ export function ServiceRequestDetailPage() {
       </div>
 
       <PageHeader
-        title={`${detail.internal_code} · ${detail.site_name}`}
-        subtitle={`${detail.provider_name}${detail.provider_reference ? ` · Ref ${detail.provider_reference}` : ''} · ${detail.area_label}`}
+        title={`${detail.internal_code} · ${formatServiceLocation(detail.site_name, detail.area_label)}`}
+        subtitle={`${detail.provider_name}${detail.provider_reference ? ` · Ref ${detail.provider_reference}` : ''}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {canIntake && detail.viewer_scope === 'full' && detail.status !== 'draft' && (
+              <TicketProviderReference key={detail.id} ticket={detail} />
+            )}
             {detail.status === 'draft' && canIntake && (
               <>
                 <Link to={`/services/intake?draft=${detail.id}`}>
@@ -1087,6 +1067,8 @@ export function ServiceRequestDetailPage() {
         )}
       </div>
 
+      <TicketStatus ticket={detail} />
+
       <PendingServiceOperationsBanner />
       <ViewerScopeNotice scope={detail.viewer_scope} />
 
@@ -1108,15 +1090,15 @@ export function ServiceRequestDetailPage() {
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2 rounded-lg border border-line bg-surface p-5 shadow-xs space-y-4">
           <h2 className="font-display text-sm font-bold uppercase tracking-wider text-muted">
-            Scope, Site & Contact Details
+            Work & Customer Details
           </h2>
           <p className="text-sm text-ink whitespace-pre-wrap">{detail.summary}</p>
 
           <div className="grid gap-3 border-t border-line pt-4 text-xs sm:grid-cols-2">
             <div>
-              <p className="font-semibold text-soft">Site & Area</p>
+              <p className="font-semibold text-soft">Service location</p>
               <p className="mt-0.5 text-ink">
-                {detail.site_name} ({detail.area_label})
+                {formatServiceLocation(detail.site_name, detail.area_label)}
               </p>
             </div>
             <div>
@@ -1190,7 +1172,7 @@ export function ServiceRequestDetailPage() {
 
           <dl className="space-y-1.5 border-t border-line pt-3 text-xs">
             <div className="flex justify-between gap-2">
-              <dt className="text-muted">Provider Received</dt>
+              <dt className="text-muted">Received from Provider</dt>
               <dd><ServiceTimestamp value={detail.provider_received_at} /></dd>
             </div>
             <div className="flex justify-between gap-2">
@@ -1199,6 +1181,10 @@ export function ServiceRequestDetailPage() {
             </div>
             {detail.viewer_scope === 'full' && (
               <>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted">Logged At</dt>
+                  <dd><ServiceTimestamp value={detail.created_at} /></dd>
+                </div>
                 <div className="flex justify-between gap-2">
                   <dt className="text-muted">Submitted</dt>
                   <dd><ServiceTimestamp value={detail.submitted_at} fallback="Pending" /></dd>
@@ -1515,8 +1501,8 @@ export function ServiceRequestDetailPage() {
 
       {/* Operational Audit Timeline (Full scope only) */}
       {detail.viewer_scope === 'full' && detail.events.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="font-display text-base font-bold text-ink">Service activity</h2>
+        <section aria-labelledby="service-activity" className="space-y-3">
+          <h2 id="service-activity" className="font-display text-base font-bold text-ink">Service activity</h2>
           <div className="rounded-lg border border-line bg-surface divide-y divide-line">
             {detail.events.map((ev) => {
               const nextStatus = SERVICE_REQUEST_STATUSES.find((status) => status === ev.to_status)

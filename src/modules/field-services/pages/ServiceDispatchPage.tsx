@@ -18,6 +18,7 @@ import {
   type CoordinatorUrgentFlagRow,
   type ServiceRequestStatus,
   type ServiceRequestType,
+  formatServiceLocation,
 } from '../schemas/services'
 import { StatusPill } from '@/components/ui/StatusPill'
 import {
@@ -217,7 +218,7 @@ export function ServiceDispatchPage() {
                           {SERVICE_URGENT_REASON_LABELS[flag.reason_code]}
                         </span>
                         <span className="text-xs text-muted">
-                          {flag.site_name} ({flag.area_label})
+                          {formatServiceLocation(flag.site_name, flag.area_label)}
                         </span>
                       </div>
                       <p className="text-xs text-ink">{flag.summary}</p>
@@ -442,7 +443,7 @@ export function ServiceDispatchPage() {
                   </p>
                   <p className="text-xs text-muted flex flex-wrap items-center gap-x-4 gap-y-1">
                     <span>
-                      {row.provider_name} · Ref {row.provider_reference}
+                      {row.provider_name}{row.provider_reference && ` · Ref ${row.provider_reference}`}
                     </span>
                     {row.lead_name ? (
                       <span className="inline-flex items-center gap-1 text-soft">

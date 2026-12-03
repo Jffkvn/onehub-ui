@@ -39,7 +39,7 @@ export function ServicesHomePage() {
             {canIntake && (
               <Link to="/services/intake/new">
                 <Button type="button" variant="primary" leftIcon={<FilePlus2 className="h-4 w-4" />}>
-                  Log New Request
+                  New Ticket
                 </Button>
               </Link>
             )}

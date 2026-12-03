@@ -554,6 +554,11 @@ export function useServiceRequestDetail(id: string | undefined, enabled = true) 
   const { identityKey, authEpoch, isAuthReady, latestRef } = useIdentityScope()
   return useQuery<ServiceRequestDetail>({
     queryKey: ['field-services', 'detail', id ?? '', identityKey ?? 'anonymous', authEpoch],
+    refetchOnMount: 'always',
+    refetchInterval: (query) => {
+      const ticket = query.state.data
+      return ticket && !['draft', 'provider_confirmed', 'cancelled'].includes(ticket.status) ? 20_000 : false
+    },
     enabled: enabled && Boolean(id) && isAuthReady && Boolean(identityKey),
     retry: (failureCount, error) =>
       classifyServiceRpcError(error) === 'uncertain' && failureCount < 1,
@@ -769,11 +774,11 @@ export function useSaveServiceMotorbike() {
 
 export interface SaveServiceDraftInput {
   id?: string | null
-  providerName: string
-  providerReference: string
+  providerName: string | null
+  providerReference: string | null
   requestType: ServiceRequestType
   priority: ServicePriority
-  siteName: string
+  siteName: string | null
   areaLabel: string
   physicalAddress: string
   accessInstructions?: string | null
@@ -782,7 +787,7 @@ export interface SaveServiceDraftInput {
   summary: string
   intakeInternalNotes?: string | null
   receivedSource: ServiceReceivedSource
-  providerReceivedAt: string
+  providerReceivedAt: string | null
   providerDeadlineAt?: string | null
   expectedVersion?: number | null
   confirmDuplicate?: boolean
@@ -814,6 +819,19 @@ export function useSaveServiceDraft() {
       p_provider_deadline_at: input.providerDeadlineAt ?? null,
       p_expected_version: input.expectedVersion ?? null,
       p_confirm_duplicate: input.confirmDuplicate ?? false,
+    },
+  }))
+}
+
+export function useSetServiceProviderReference() {
+  return useIntentServiceMutation<{ id: string; reference: string | null; expectedVersion: number }>((input) => ({
+    intentKey: `service:provider-reference:${input.id}`,
+    operationType: 'service_set_provider_reference',
+    rpcName: 'rpc_service_set_provider_reference',
+    payload: {
+      p_id: input.id,
+      p_provider_reference: input.reference,
+      p_expected_version: input.expectedVersion,
     },
   }))
 }

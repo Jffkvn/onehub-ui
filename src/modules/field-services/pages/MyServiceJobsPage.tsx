@@ -7,7 +7,7 @@ import { EmptyState } from '@/components/patterns/EmptyState'
 import { Button } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { getEffectiveServiceAccess, useMyAssignedRequests } from '../api/services'
-import { classifyTechnicianAssignmentBucket } from '../schemas/services'
+import { classifyTechnicianAssignmentBucket, formatServiceLocation } from '../schemas/services'
 import {
   PendingServiceOperationsBanner,
   ServicePaginationBar,
@@ -202,8 +202,7 @@ export function MyServiceJobsPage() {
                           </span>
                         </div>
                         <p className="text-sm font-semibold text-ink">
-                          {row.site_name}{' '}
-                          <span className="font-normal text-soft">({row.area_label})</span>
+                          {formatServiceLocation(row.site_name, row.area_label)}
                         </p>
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
                           <span>{row.provider_name}</span>
@@ -273,7 +272,7 @@ export function MyServiceJobsPage() {
                             <ServiceStatusPill status={row.status} />
                           </div>
                           <p className="text-sm font-medium text-ink">
-                            {row.site_name} ({row.area_label}) — {row.provider_name}
+                            {formatServiceLocation(row.site_name, row.area_label)} — {row.provider_name}
                           </p>
                         </div>
                         <span className="text-xs text-muted">View Ticket →</span>
@@ -324,7 +323,7 @@ export function MyServiceJobsPage() {
                             <ServiceStatusPill status={row.status} />
                           </div>
                           <p className="text-sm font-medium text-soft">
-                            {row.site_name} ({row.area_label}) — {row.provider_name}
+                            {formatServiceLocation(row.site_name, row.area_label)} — {row.provider_name}
                           </p>
                         </div>
                         <span className="text-xs text-muted">Read-Only Record →</span>
