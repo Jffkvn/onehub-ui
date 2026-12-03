@@ -197,6 +197,7 @@ describe('Navigation Config & Permissions Gating', () => {
       '/services/intake',
       '/services/dispatch',
     ])
+    expect(deskNav[1].items.map((i) => i.path)).toContain('/services/motorbikes')
     expect(deskNav[2].defaultCollapsed).toBe(true)
 
     const coordNav = getPermittedNav(

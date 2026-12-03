@@ -49,6 +49,7 @@ import {
   type ServiceRequestsListResponse,
   type ServiceUrgentReasonCode,
 } from '../schemas/services'
+import { motorbikeListSchema, type Motorbike, type MotorbikeDetails } from '../schemas/motorbikes'
 import {
   PendingOperationConflictError,
   SERVICE_DEFINITE_MESSAGE_MARKERS,
@@ -637,6 +638,39 @@ function useIntentServiceMutation<TInput>(
       }
     },
   })
+}
+
+export function useServiceMotorbikes() {
+  const { identityKey, authEpoch, isAuthReady, latestRef } = useIdentityScope()
+
+  return useQuery<Motorbike[]>({
+    queryKey: ['field-services', 'motorbikes', identityKey, authEpoch],
+    enabled: isAuthReady && Boolean(identityKey),
+    queryFn: async ({ signal }) => {
+      if (!identityKey || !isAuthReady || signal.aborted) {
+        throw new DOMException('Authenticated session is unavailable.', 'AbortError')
+      }
+      const bikes = await callServiceReadRpc('rpc_service_list_motorbikes', undefined, motorbikeListSchema)
+      const latest = latestRef.current
+      if (signal.aborted || !latest.isAuthReady || latest.identityKey !== identityKey || latest.authEpoch !== authEpoch) {
+        throw new DOMException('Account session changed while loading the register.', 'AbortError')
+      }
+      return bikes
+    },
+  })
+}
+
+export function useSaveServiceMotorbike() {
+  return useIntentServiceMutation<{ bike: Motorbike | null; details: MotorbikeDetails }>((input) => ({
+    intentKey: `motorbike:${input.bike?.id ?? 'new'}`,
+    operationType: 'service_save_motorbike',
+    rpcName: 'rpc_service_save_motorbike',
+    payload: {
+      p_bike_id: input.bike?.id ?? null,
+      p_version: input.bike?.version ?? null,
+      p_details: input.details,
+    },
+  }))
 }
 
 export interface SaveServiceDraftInput {

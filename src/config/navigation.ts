@@ -38,6 +38,7 @@ import {
   ShieldCheck,
   Wallet,
   Router,
+  Bike,
 } from 'lucide-react'
 
 export type NavSection =
@@ -379,6 +380,15 @@ export const NAV_ITEMS: NavItem[] = [
     disallowMonitorOnly: true,
   },
   {
+    key: 'service-motorbikes',
+    label: 'Motorbikes',
+    path: '/services/motorbikes',
+    icon: Bike,
+    section: 'Service Ops',
+    permission: 'service_requests.read',
+    disallowMonitorOnly: true,
+  },
+  {
     key: 'service-my-jobs',
     label: 'My Service Jobs',
     path: '/services/my-jobs',
@@ -602,13 +612,14 @@ function orderItemsByKeys(items: NavItem[], preferredKeys: readonly string[]): N
 function orderSectionItems(section: NavSection, items: NavItem[], primaryRole?: UserRole): NavItem[] {
   if (section === 'Service Ops') {
     if (primaryRole === 'service_desk') {
-      return orderItemsByKeys(items, ['service-intake', 'service-dispatch', 'services', 'service-monitor'])
+      return orderItemsByKeys(items, ['service-intake', 'service-dispatch', 'service-motorbikes', 'services', 'service-monitor'])
     }
     if (primaryRole === 'service_coordinator' || primaryRole === 'service_dispatch_backup') {
       return orderItemsByKeys(items, [
         'service-dispatch',
         'service-monitor',
         'service-intake',
+        'service-motorbikes',
         'services',
         'service-my-jobs',
         'my-router-float',

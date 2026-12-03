@@ -171,6 +171,11 @@ const ServiceRequestDetailPage = lazy(() =>
     default: m.ServiceRequestDetailPage,
   })),
 )
+const ServiceMotorbikesPage = lazy(() =>
+  import('@/modules/field-services/pages/ServiceMotorbikesPage').then((m) => ({
+    default: m.ServiceMotorbikesPage,
+  })),
+)
 const ServiceMonitorPage = lazy(() =>
   import('@/modules/field-services/pages/ServiceMonitorPage').then((m) => ({
     default: m.ServiceMonitorPage,
@@ -374,6 +379,7 @@ function ProtectedShellLayout() {
           </Route>
           <Route element={<RequirePermission permission="service_requests.read" disallowMonitorOnly />}>
             <Route path="/services/dispatch" element={<ServiceDispatchPage />} />
+            <Route path="/services/motorbikes" element={<ServiceMotorbikesPage />} />
           </Route>
           <Route element={<RequirePermission permission="service_visits.read_assigned" disallowMonitorOnly />}>
             <Route path="/services/my-jobs" element={<MyServiceJobsPage />} />
