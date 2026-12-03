@@ -1,13 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ServiceMotorbikesPage } from './ServiceMotorbikesPage'
 import { ToastProvider } from '@/components/ui/Toast'
 
-const { rpc, permissions, acting } = vi.hoisted(() => ({
-  rpc: vi.fn(), permissions: ['service_requests.read', 'service_requests.dispatch'], acting: { id: 'dispatcher' },
+const { rpc, upload, permissions, acting } = vi.hoisted(() => ({
+  rpc: vi.fn(), upload: vi.fn(), permissions: ['service_requests.read', 'service_requests.dispatch'], acting: { id: 'dispatcher' },
 }))
-vi.mock('@/lib/supabase/client', () => ({ getSupabaseClient: () => ({ rpc }) }))
+vi.mock('@/lib/supabase/client', () => ({ getSupabaseClient: () => ({ rpc, storage: { from: () => ({ upload }) } }) }))
 vi.mock('@/modules/auth/AuthProvider', () => ({
   useAuth: () => ({
     status: 'authenticated', authEpoch: 1, session: { userId: acting.id },
@@ -15,6 +15,42 @@ vi.mock('@/modules/auth/AuthProvider', () => ({
   }),
   useHasPermission: (key: string) => permissions.includes(key),
 }))
+
+const captureId = 'a5555555-5555-4555-8555-555555555555'
+const stop = vi.fn()
+const camera = vi.fn()
+
+beforeEach(() => {
+  rpc.mockClear()
+  upload.mockReset().mockResolvedValue({ error: null })
+  stop.mockClear()
+  camera.mockReset().mockResolvedValue({ getTracks: () => [{ stop }] })
+  vi.stubGlobal('navigator', Object.create(navigator, { mediaDevices: { value: { getUserMedia: camera } } }))
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D)
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) => callback(new Blob(['photo'], { type: 'image/jpeg' })))
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL() { return 'blob:https://test.invalid/photo' }
+    static revokeObjectURL() {}
+  })
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+async function captureFourPhotos() {
+  fireEvent.click(screen.getByRole('button', { name: 'Open camera' }))
+  const video = await screen.findByLabelText('Live camera preview')
+  expect(camera).toHaveBeenCalledWith({ audio: false, video: { facingMode: { ideal: 'environment' } } })
+  Object.defineProperties(video, { videoWidth: { value: 800 }, videoHeight: { value: 600 } })
+  fireEvent.playing(video)
+  for (const angle of ['front', 'right', 'rear', 'left']) {
+    fireEvent.click(await screen.findByRole('button', { name: `Take ${angle} photo` }))
+  }
+  expect(await screen.findByText('4 of 4 captured')).toBeInTheDocument()
+  expect(stop).toHaveBeenCalledTimes(1)
+}
 
 it('registers a bike with the plate as the only required setup field', async () => {
   rpc.mockImplementation((fn: string) => Promise.resolve({
@@ -67,7 +103,7 @@ it('lets dispatch send a pool bike to a named recipient for confirmation', async
       id: bikeId, number_plate: 'UAB 456C', make_model: null, chassis_number: null, holder_profile_id: null,
       holder_name: null, parking: 'workplace', parking_site: 'Kampala depot', condition: 'good',
       condition_note: null, availability: 'available', version: 1,
-    }] : fn === 'rpc_service_motorbike_recipients' ? [{ id: technician, name: 'Pilot technician' }] :
+    }] : fn === 'rpc_service_begin_motorbike_capture' ? captureId : fn === 'rpc_service_motorbike_recipients' ? [{ id: technician, name: 'Pilot technician' }] :
       { request_id: 'a1111111-1111-4111-8111-111111111111', replayed: false, operation_type: 'service_motorbike_action', result: {} },
   }))
   render(<QueryClientProvider client={new QueryClient()}><ToastProvider><ServiceMotorbikesPage /></ToastProvider></QueryClientProvider>)
@@ -75,10 +111,16 @@ it('lets dispatch send a pool bike to a named recipient for confirmation', async
   const recipient = await screen.findByRole('option', { name: 'Pilot technician' })
   expect(recipient).toBeInTheDocument()
   fireEvent.change(screen.getByLabelText(/recipient/i), { target: { value: technician } })
+  expect(screen.getByRole('button', { name: 'Send handover' })).toBeDisabled()
+  expect(document.querySelector('input[type=file]')).toBeNull()
+  await captureFourPhotos()
   fireEvent.click(screen.getByRole('button', { name: 'Send handover' }))
   await waitFor(() => expect(rpc.mock.calls.find(([name]) => name === 'rpc_service_motorbike_action')?.[1]).toMatchObject({
-    p_bike_id: bikeId, p_action: 'offer', p_details: { to_profile_id: technician },
+    p_bike_id: bikeId, p_action: 'offer', p_details: { to_profile_id: technician, condition_capture_id: captureId, condition: 'good' },
   }))
+  expect(upload.mock.calls.map(([path]) => String(path).split('/').at(-1))).toEqual([
+    'front.jpg', 'right.jpg', 'rear.jpg', 'left.jpg',
+  ])
 })
 
 
@@ -91,6 +133,7 @@ it('lets the named technician accept the bike and keep it overnight', async () =
   let accepted = false
   try {
     rpc.mockImplementation((fn: string) => {
+      if (fn === 'rpc_service_begin_motorbike_capture') return Promise.resolve({ error: null, data: captureId })
       if (fn === 'rpc_service_motorbike_action') {
         accepted = true
         return Promise.resolve({ error: null, data: {
@@ -121,9 +164,15 @@ it('lets the named technician accept the bike and keep it overnight', async () =
     })
     fireEvent.click(park)
     fireEvent.change(screen.getByLabelText('Where will the bike stay?'), { target: { value: 'overnight' } })
+    expect(screen.getByRole('button', { name: 'Save parking' })).toBeDisabled()
+    await captureFourPhotos()
+    upload.mockRejectedValueOnce(new Error('Upload response lost'))
+      .mockResolvedValueOnce({ error: { status: 400, statusCode: 'Duplicate', message: 'The resource already exists' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save parking' }))
+    expect(await screen.findByText('Upload response lost')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Save parking' }))
     await waitFor(() => expect(rpc.mock.calls.find(([name, args]) => name === 'rpc_service_motorbike_action' && (args as {p_action: string}).p_action === 'park')?.[1]).toMatchObject({
-      p_bike_id: bikeId, p_details: { parking: 'overnight' },
+      p_bike_id: bikeId, p_details: { parking: 'overnight', condition_capture_id: captureId },
     }))
   } finally {
     permissions.splice(0, permissions.length, ...original)

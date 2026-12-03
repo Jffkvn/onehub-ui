@@ -5,7 +5,8 @@ import { FieldError, FormGroup, Input, Textarea } from '@/components/ui/Input'
 import { useToast } from '@/components/ui/Toast'
 import { useMotorbikeEvidence, useMotorbikeRecipients, useServiceMotorbikeAction, type MotorbikeAction } from '../api/services'
 import { extractErrorMessage } from '../lib/pendingOperations'
-import { motorbikeKit, type Motorbike } from '../schemas/motorbikes'
+import { motorbikeKit, motorbikePhotoAngles, type Motorbike, type MotorbikeCapture } from '../schemas/motorbikes'
+import { LiveMotorbikeCamera } from './LiveMotorbikeCamera'
 
 type MotorbikeDialogAction = MotorbikeAction | 'return'
 
@@ -19,6 +20,8 @@ const labels = {
 } as const
 
 const selectClass = 'h-11 w-full rounded-md border border-line bg-surface px-3 text-base text-ink sm:text-sm'
+const damagePhotoAngle = ['damage'] as const
+const conditionLabels = { unassessed: 'Not checked', good: 'Good', needs_attention: 'Needs attention', out_of_service: 'Out of service' }
 const kitLabels = { keys: 'Keys', helmet: 'Helmet', lock: 'Lock', carrier: 'Carrier (if fitted)' }
 
 function MotorbikeActionDialog({
@@ -32,13 +35,17 @@ function MotorbikeActionDialog({
   const [parking, setParking] = useState(bike.parking === 'overnight' ? 'overnight' : 'workplace')
   const [reading, setReading] = useState('')
   const [damage, setDamage] = useState(false)
-  const [file, setFile] = useState<File | null>(null)
+  const [photos, setPhotos] = useState<File[]>([])
+  const [captureId, setCaptureId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const uploadedAngles = useRef(new Set<string>())
   const uploaded = useRef<{ file: File; path: string } | null>(null)
   const incoming = bike.pending_handover
   const lowerReading = reading !== '' && bike.odometer_km != null && Number(reading) < bike.odometer_km
   const copy = labels[action]
+  const captureAction = action === 'park' ? 'park' : action === 'offer' || action === 'return' ? 'offer' : null
+  const captureReady = Boolean(captureId && photos.length === motorbikePhotoAngles.length)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -58,10 +65,20 @@ function MotorbikeActionDialog({
         if (!incoming) throw new Error('This handover is no longer pending.')
         details = { handover_id: incoming.id }
       }
+      if (captureAction) {
+        if (!captureId || !captureReady) throw new Error('Take all four bike photos before saving.')
+        for (const photo of photos) {
+          if (uploadedAngles.current.has(photo.name)) continue
+          await evidence.uploadCondition(captureId, photo)
+          uploadedAngles.current.add(photo.name)
+        }
+        details = { ...details, condition_capture_id: captureId, condition: value('condition'), condition_note: value('note') || null }
+      }
       if (action === 'accept' && incoming) {
         let photoPath: string | null = null
         if (damage) {
-          if (!file) throw new Error('Add a photo of the new visible damage.')
+          const [file] = photos
+          if (!file) throw new Error('Take a photo of the new visible damage.')
           if (uploaded.current?.file !== file) {
             uploaded.current = { file, path: await evidence.upload(incoming.id, file) }
           }
@@ -100,7 +117,8 @@ function MotorbikeActionDialog({
         {error && <FieldError className="w-full" error={error} />}
         <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Close</Button>
         <Button type="submit" form={id} loading={busy}
-          disabled={action === 'offer' && !recipients.data?.some((p) => p.id !== actor && p.id !== bike.holder_profile_id)}>
+          disabled={Boolean(captureAction && !captureReady || action === 'accept' && damage && !photos.length ||
+            action === 'offer' && !recipients.data?.some((p) => p.id !== actor && p.id !== bike.holder_profile_id))}>
           {copy.submit}
         </Button>
       </>}
@@ -135,6 +153,25 @@ function MotorbikeActionDialog({
               <Input id={`${id}-site`} name="site" maxLength={100} defaultValue={bike.parking_site ?? ''} />
             </FormGroup>
           )}
+          {captureAction && <>
+            <FormGroup label="Condition" htmlFor={`${id}-condition`} required>
+              <select id={`${id}-condition`} name="condition" required className={selectClass}
+                defaultValue={bike.condition === 'unassessed' ? '' : bike.condition}>
+                <option value="">Choose condition</option>
+                <option value="good">Good</option>
+                <option value="needs_attention">Needs attention</option>
+                <option value="out_of_service">Out of service</option>
+              </select>
+            </FormGroup>
+            <FormGroup label="Condition note" htmlFor={`${id}-note`}>
+              <Textarea id={`${id}-note`} name="note" maxLength={500} rows={2} defaultValue={bike.condition_note ?? ''} />
+            </FormGroup>
+            <LiveMotorbikeCamera angles={motorbikePhotoAngles} files={photos} onChange={setPhotos} onOpen={async () => {
+              setCaptureId(await evidence.startCondition(bike.id, captureAction))
+              uploadedAngles.current.clear()
+              setError('')
+            }} />
+          </>}
           {action === 'accept' && <>
             <FormGroup label="Odometer (km)" htmlFor={`${id}-meter`} required
               hint={bike.odometer_km == null ? undefined : `Last reading: ${bike.odometer_km.toLocaleString()} km`}>
@@ -164,19 +201,17 @@ function MotorbikeActionDialog({
               </div>
             </details>
             <label className="flex min-h-9 items-center gap-2 text-sm font-medium">
-              <input type="checkbox" checked={damage} onChange={(event) => setDamage(event.target.checked)} />
+              <input type="checkbox" checked={damage} onChange={(event) => {
+                setDamage(event.target.checked)
+                setPhotos([])
+              }} />
               New visible damage
             </label>
             <FormGroup label="Condition note" htmlFor={`${id}-note`} required={damage}>
               <Textarea id={`${id}-note`} name="note" required={damage} maxLength={500} rows={2}
                 defaultValue={bike.condition_note ?? ''} />
             </FormGroup>
-            {damage && (
-              <FormGroup label="Damage photo" htmlFor={`${id}-photo`} required>
-                <Input id={`${id}-photo`} type="file" required={!file} accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif"
-                  onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
-              </FormGroup>
-            )}
+            {damage && <LiveMotorbikeCamera angles={damagePhotoAngle} files={photos} onChange={setPhotos} />}
             <label className="flex min-h-9 items-center gap-2 text-sm font-medium">
               <input type="checkbox" name="checked" required /> I checked the bike and kit
             </label>
@@ -188,6 +223,26 @@ function MotorbikeActionDialog({
 }
 
 const displayDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Kampala' })
+
+function ConditionPhotos({ capture }: { capture: MotorbikeCapture }) {
+  const evidence = useMotorbikeEvidence()
+  const { toast } = useToast()
+  return (
+    <details className="space-y-1">
+      <summary className="cursor-pointer font-medium text-ink">Condition photos · {conditionLabels[capture.condition]}</summary>
+      <p className="text-xs text-soft">{displayDate.format(new Date(capture.recorded_at))}</p>
+      {capture.condition_note && <p className="break-words text-sm text-soft">{capture.condition_note}</p>}
+      <div className="flex flex-wrap gap-1.5">
+        {motorbikePhotoAngles.map((angle) => (
+          <Button key={angle} type="button" size="sm" variant="outline" aria-label={`View ${angle} photo`} onClick={() => {
+            void evidence.open(`${capture.photo_prefix}/${angle}.jpg`, true)
+              .catch((error: unknown) => toast(extractErrorMessage(error), { tone: 'danger' }))
+          }}><span className="capitalize">{angle}</span></Button>
+        ))}
+      </div>
+    </details>
+  )
+}
 
 export function MotorbikeActions({ bike, actor, canDispatch, canWork }: {
   bike: Motorbike; actor: string | null; canDispatch: boolean; canWork: boolean
@@ -208,6 +263,7 @@ export function MotorbikeActions({ bike, actor, canDispatch, canWork }: {
           <p className="font-medium text-ink">
             {pending.to_name ? `Awaiting confirmation from ${pending.to_name}` : 'Return awaiting dispatch confirmation'}
           </p>
+          {pending.condition_capture && <ConditionPhotos capture={pending.condition_capture} />}
           {(canRespond || canCancel) && <div className="mt-2 flex flex-wrap gap-2">
             {canRespond && <>
               <Button size="sm" onClick={() => setAction('accept')}>{pending.to_profile_id ? 'Accept bike' : 'Confirm return'}</Button>
@@ -237,10 +293,24 @@ export function MotorbikeActions({ bike, actor, canDispatch, canWork }: {
                   {entry.odometer_km == null ? '' : ` · ${entry.odometer_km.toLocaleString()} km`}
                 </p>
                 {entry.condition_note && <p className="break-words text-soft">{entry.condition_note}</p>}
+                {entry.condition_capture && <ConditionPhotos capture={entry.condition_capture} />}
                 {entry.photo_path && <Button size="sm" variant="outline" onClick={() => {
                   const path = entry.photo_path
                   if (path) void evidence.open(path).catch((error: unknown) => toast(extractErrorMessage(error), { tone: 'danger' }))
                 }}>View photo</Button>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {bike.parking_condition_history.length > 0 && (
+        <details className="rounded-md border border-line p-3">
+          <summary className="cursor-pointer text-sm font-medium">Parking history</summary>
+          <ul className="mt-2 space-y-2">
+            {bike.parking_condition_history.map((capture) => (
+              <li key={capture.id} className="space-y-1 border-t border-line pt-2 text-sm">
+                <p>{capture.parking === 'overnight' ? 'Kept overnight' : 'Parked at workplace'}</p>
+                <ConditionPhotos capture={capture} />
               </li>
             ))}
           </ul>

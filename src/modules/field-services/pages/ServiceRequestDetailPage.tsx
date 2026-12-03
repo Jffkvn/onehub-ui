@@ -73,6 +73,19 @@ import {
 import { UrgentDeliveryStatusPanel } from '../components/UrgentDeliveryStatusPanel'
 import { ServiceRequestRoutersPanel } from '@/modules/warehouse/router-float/ServiceRequestRoutersPanel'
 
+function VisitMotorbike({ visit }: { visit: ServiceVisit }) {
+  if (visit.motorbike_match === 'assigned' && visit.assigned_motorbike_plate) {
+    return <p className="text-xs text-soft">Assigned bike <strong className="text-ink">{visit.assigned_motorbike_plate}</strong></p>
+  }
+  if (visit.motorbike_match === 'ambiguous') {
+    return <p className="text-xs text-soft">Multiple bikes assigned at arrival</p>
+  }
+  if (visit.motorbike_match === 'none') {
+    return <p className="text-xs text-soft">No bike assigned at arrival</p>
+  }
+  return null
+}
+
 function resolveSafeBackPath(rawFrom: string | null, canReadAll: boolean): { path: string; label: string } {
   if (rawFrom === '/dashboard') return { path: rawFrom, label: 'Back to Dashboard' }
   if (rawFrom && rawFrom.startsWith('/services') && !rawFrom.startsWith('//')) {
@@ -347,6 +360,7 @@ function LeadOpenVisitPanel({
             Started <ServiceTimestamp value={visit.arrival_at} /> · Up to 10 private photos
             supported (JPEG, PNG, WebP, HEIC, AVIF — PDFs rejected).
           </p>
+          <VisitMotorbike visit={visit} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {isDirty && (
@@ -1417,6 +1431,8 @@ export function ServiceRequestDetailPage() {
                       )}
                     </span>
                   </div>
+
+                  <VisitMotorbike visit={visit} />
 
                   {checkedKeys.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">

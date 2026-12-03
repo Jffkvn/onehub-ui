@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getSupabaseClient } from '@/lib/supabase/client'
 import { validatePrivateFileForUpload } from '@/lib/security/filePolicy'
@@ -561,7 +562,7 @@ export function useServiceRequestDetail(id: string | undefined, enabled = true) 
         throw new DOMException('Authenticated session is unavailable.', 'AbortError')
       }
       const res = await callServiceReadRpc(
-        'rpc_get_service_request_detail',
+        'rpc_get_service_request_detail_with_motorbike',
         { p_id: id },
         serviceRequestDetailSchema,
       )
@@ -691,6 +692,7 @@ export function useServiceMotorbikeAction() {
 }
 
 const motorbikeEvidenceBucket = 'motorbike-evidence'
+const motorbikeConditionBucket = 'motorbike-condition'
 
 export function useMotorbikeEvidence() {
   const scope = useIdentityScope()
@@ -701,6 +703,27 @@ export function useMotorbikeEvidence() {
   })
 
   return {
+    async startCondition(bikeId: string, action: 'offer' | 'park') {
+      const snapshot = snapshotSession()
+      const id = await callServiceReadRpc('rpc_service_begin_motorbike_capture', { p_bike_id: bikeId, p_action: action }, z.string().uuid())
+      assertProtectedSessionCurrent(snapshot, scope.latestRef.current)
+      return id
+    },
+    async uploadCondition(captureId: string, file: File) {
+      const snapshot = snapshotSession()
+      if (!actorId) throw new Error('Sign in to upload the photo.')
+      if (file.type !== 'image/jpeg' || file.size > 4 * 1024 * 1024) throw new Error('Retake the bike photo in the camera.')
+      const path = `${captureId}/${actorId}/${file.name}`
+      const { error } = await getSupabaseClient().storage.from(motorbikeConditionBucket).upload(path, file, {
+        upsert: false, contentType: file.type,
+      })
+      assertProtectedSessionCurrent(snapshot, scope.latestRef.current)
+      // A prior attempt can have stored the immutable angle even if the response was lost.
+      if (!error) return
+      const duplicate = error.status === 409 || ['409', 'Duplicate', 'ResourceAlreadyExists'].includes(error.statusCode ?? '')
+        || error.message.toLowerCase() === 'the resource already exists'
+      if (!duplicate) throw toRpcError(error)
+    },
     async upload(handoverId: string, file: File) {
       const snapshot = snapshotSession()
       if (!actorId) throw new Error('Sign in to upload the photo.')
@@ -717,16 +740,16 @@ export function useMotorbikeEvidence() {
       if (error) throw toRpcError(error)
       return path
     },
-    async open(path: string) {
+    async open(path: string, condition = false) {
       const snapshot = snapshotSession()
       const opened = await openPrivateDownloadInNewTab(async () => {
         assertProtectedSessionCurrent(snapshot, scope.latestRef.current)
-        const { data, error } = await getSupabaseClient().storage.from(motorbikeEvidenceBucket).createSignedUrl(path, 60)
+        const { data, error } = await getSupabaseClient().storage.from(condition ? motorbikeConditionBucket : motorbikeEvidenceBucket).createSignedUrl(path, 60)
         const url = data?.signedUrl && toSafeHttpUrl(data.signedUrl, { allowedOrigins: [getSupabaseOrigin()] })
-        if (error || !url) throw new Error('Could not open the handover photo.')
+        if (error || !url) throw new Error('Could not open the bike photo.')
         return url
       }, () => isCurrent(snapshot))
-      if (!opened) throw new Error('Allow pop-ups to view the handover photo.')
+      if (!opened) throw new Error('Allow pop-ups to view the bike photo.')
     },
   }
 }

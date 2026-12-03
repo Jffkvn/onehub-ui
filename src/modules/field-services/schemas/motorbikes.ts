@@ -14,6 +14,18 @@ export const motorbikeDetailsSchema = z.object({
   condition_note: z.string().nullable(),
 })
 
+export const motorbikePhotoAngles = ['front', 'right', 'rear', 'left'] as const
+
+export const motorbikeCaptureSchema = z.object({
+  id: z.string().uuid(),
+  recorded_at: z.string(),
+  parking: z.enum(['workplace', 'overnight']).nullable(),
+  condition: motorbikeConditionSchema,
+  condition_note: z.string().nullable(),
+  photo_prefix: z.string(),
+})
+export type MotorbikeCapture = z.infer<typeof motorbikeCaptureSchema>
+
 export const motorbikeKit = ['keys', 'helmet', 'lock', 'carrier'] as const
 
 export const motorbikeHandoverSchema = z.object({
@@ -32,6 +44,7 @@ export const motorbikeHandoverSchema = z.object({
   condition_note: z.string().nullable(),
   missing_kit: z.array(z.enum(motorbikeKit)).nullable(),
   photo_path: z.string().nullable(),
+  condition_capture: motorbikeCaptureSchema.nullish(),
 })
 
 export const motorbikeRecipientsSchema = z.array(z.object({ id: z.string().uuid(), name: z.string() }))
@@ -44,6 +57,7 @@ export const motorbikeSchema = motorbikeDetailsSchema.extend({
   missing_kit: z.array(z.enum(motorbikeKit)).default([]),
   pending_handover: motorbikeHandoverSchema.nullish(),
   handover_history: z.array(motorbikeHandoverSchema).default([]),
+  parking_condition_history: z.array(motorbikeCaptureSchema).default([]),
   availability: z.enum(['unavailable', 'check_condition', 'assigned', 'available', 'check_location']),
 })
 

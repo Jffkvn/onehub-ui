@@ -343,6 +343,8 @@ export const serviceVisitSchema = z.object({
   arrival_at: z.string(),
   ended_at: z.string().nullable(),
   client_captured_at: z.string().nullable().optional(),
+  assigned_motorbike_plate: z.string().nullish(),
+  motorbike_match: z.enum(['assigned', 'none', 'ambiguous']).nullish(),
   version: z.number().int().positive(),
   contributors: z.array(visitContributorSchema).default([]),
 })

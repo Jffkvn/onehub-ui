@@ -166,14 +166,17 @@ describe('ServiceRequestDetailPage', () => {
         permissionKeys: ['service_visits.read_assigned', 'service_visits.work_assigned'],
       },
     })
+    const detail = makeDetail({})
+    detail.visits[0] = { ...detail.visits[0], motorbike_match: 'assigned', assigned_motorbike_plate: 'UAB 456C' }
     mockUseDetail.mockReturnValue({
       isLoading: false,
       isError: false,
       refetch: vi.fn(),
-      data: makeDetail({}),
+      data: detail,
     })
 
     renderDetail()
+    expect(screen.getAllByText('UAB 456C')).toHaveLength(2)
 
     // Selecting an evidence image must synchronously retain the File after clearing input value
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement
