@@ -248,7 +248,7 @@ export default function DashboardPage() {
       {!hasWorkDashboard && !isServiceDeskView && (
         <PageHeader
           title={isServiceCoordinatorView ? 'Dispatch today' : isServiceTechnicianView ? 'My field jobs today' : 'Dashboard'}
-          className="[&_h1]:sm:text-2xl"
+          className={isServiceTechnicianView ? "hidden lg:block [&_h1]:sm:text-2xl" : "[&_h1]:sm:text-2xl"}
         />
       )}
       {hasWorkDashboard && RoleDashboard ? (

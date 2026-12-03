@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import {
-  AlertTriangle, ArrowUpRight, CheckCircle2, ClipboardCheck, ClipboardList, Clock, ClockAlert,
+  AlertTriangle, ArrowUpRight, Bike, CheckCircle2, ClipboardCheck, ClipboardList, Clock, ClockAlert,
   FilePenLine, FilePlus2, History, Inbox, Radio, Router, Send, UserRoundPlus, Wrench,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -17,6 +17,7 @@ import {
   useMyAssignedRequests,
   useServiceActivityWindow,
   useServiceMonitorSnapshot,
+  useServiceMotorbikes,
   useServiceOverviewCounts,
   useServiceRequests,
   type ServiceActivitySummary,
@@ -498,8 +499,14 @@ export function ServiceTechnicianDashboard({
     retry: false,
   })
 
+  const bikes = useServiceMotorbikes(live && canWorkVisits)
+  const hasBikeToAccept = bikes.data?.some((bike) =>
+    bike.pending_handover?.to_profile_id === scope.identityKey)
   const rawRows = activeJobs.data?.rows ?? []
   const actionableRows = rawRows.filter((row) => classifyTechnicianAssignmentBucket(row) === 'active')
+  const nextJob = actionableRows.find((job) => job.open_visit_id) ?? actionableRows[0]
+  const shiftReadyToStart = shift.data?.enabled && shift.data.enrolled && shift.data.is_workday
+    && !shift.data.day?.clock_in_at && !shift.data.day?.clock_out_at
   const hasBucketedServerCounts = activeJobs.data?.awaiting_review_count !== undefined
   const activeCount = activeJobs.data
     ? (hasBucketedServerCounts ? activeJobs.data.active_count : actionableRows.length)
@@ -542,62 +549,23 @@ export function ServiceTechnicianDashboard({
             </div>
           </div>
           <Link to="/my/attendance" className="inline-flex min-h-10 items-center rounded-lg border border-emerald/30 bg-surface px-3 py-2 text-sm font-medium hover:border-emerald">
-            My Attendance
+            {shiftReadyToStart ? 'Start Day' : 'My Attendance'}
           </Link>
         </section>
       )}
-      {pendingCount > 0 && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber/50 bg-amber-tint/20 px-4 py-3 text-sm"
-        >
-          <div className="flex min-w-0 items-center gap-2.5 text-ink">
-            <Router className="h-4 w-4 shrink-0 text-amber" aria-hidden="true" />
-            <span>
-              <strong>{pendingCount}</strong> router(s) awaiting pickup confirmation.
-            </span>
-          </div>
-          <Link to="/services/my-float">
-            <Button type="button" size="sm" variant="primary" className="min-h-10">
-              Confirm Pickup
-            </Button>
-          </Link>
-        </div>
-      )}
-
-      {faultyCount > 0 && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose/40 bg-rose-tint/15 px-4 py-3 text-sm"
-        >
-          <div className="flex min-w-0 items-center gap-2.5 text-ink">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-rose" aria-hidden="true" />
-            <span>
-              <strong>{faultyCount}</strong> faulty router(s) to return to warehouse.
-            </span>
-          </div>
-          <Link to="/services/my-float">
-            <Button type="button" size="sm" variant="outline" className="min-h-10">
-              View My Float
-            </Button>
-          </Link>
-        </div>
-      )}
-
-      {/* Consolidated Jobs Section (active list + stage links in one card) */}
-      <section aria-labelledby="tech-active-jobs" className={cn(panel, 'space-y-3')}>
+      {canMyJobs && <section aria-labelledby="tech-active-jobs" className={cn(panel, 'space-y-3')}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="tech-active-jobs" className="flex items-center gap-3 font-display text-lg font-semibold text-ink">
-            <WorkIcon icon={Wrench} tone="blue" /> My Active Service Jobs
+            <WorkIcon icon={Wrench} tone="blue" /> Next job
           </h2>
           <Link to="/services/my-jobs">
             <Button type="button" size="sm" variant="outline" className="min-h-10">
-              Open My Service Jobs
+              All jobs
             </Button>
           </Link>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2" aria-label="Job counts">
+        <div className="hidden flex-wrap items-center gap-2 lg:flex" aria-label="Job counts">
           <Link
             to="/services/my-jobs?section=active"
             className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-canvas px-3 py-1 text-xs font-semibold text-ink hover:border-emerald"
@@ -632,14 +600,11 @@ export function ServiceTechnicianDashboard({
             </Button>
           </div>
         ) : actionableRows.length === 0 ? (
-          <EmptyState
-            title="No active jobs assigned"
-            icon={<CheckCircle2 className="h-5 w-5" />}
-          />
+          <p className="text-sm text-soft">No jobs assigned yet.</p>
         ) : (
           <ul className="divide-y divide-line">
             {actionableRows.map((job) => (
-              <li key={job.id} className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+              <li key={job.id} className={cn('flex-col gap-2.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4', job.id === nextJob?.id ? 'flex' : 'hidden lg:flex')}>
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-semibold text-ink">{job.internal_code}</span>
@@ -673,15 +638,67 @@ export function ServiceTechnicianDashboard({
             ))}
           </ul>
         )}
-      </section>
+      </section>}
 
-      <WorkToolsSection
-        permissionKeys={effectivePermissions}
-        roleKeys={effectiveRoles}
-        routerFloat={canWorkVisits ? floatData : undefined}
-        floatFailed={canWorkVisits && myFloat.isError}
-        onRetryFloat={() => void myFloat.refetch()}
-      />
+      {(pendingCount > 0 || faultyCount > 0 || hasBikeToAccept) && (
+        <section aria-labelledby="tech-attention" className="space-y-2">
+          <h2 id="tech-attention" className="font-display text-base font-semibold text-ink">Needs attention</h2>
+          {pendingCount > 0 && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber/50 bg-amber-tint/20 px-4 py-3 text-sm"
+            >
+              <div className="flex min-w-0 items-center gap-2.5 text-ink">
+                <Router className="h-4 w-4 shrink-0 text-amber" aria-hidden="true" />
+                <span>
+                  {pendingCount === 1 ? '1 router to pick up' : pendingCount + ' routers to pick up'}
+                </span>
+              </div>
+              <Link to="/services/my-float">
+                <Button type="button" size="sm" variant="primary" className="min-h-10">
+                  Confirm Pickup
+                </Button>
+              </Link>
+            </div>
+          )}
+
+          {faultyCount > 0 && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose/40 bg-rose-tint/15 px-4 py-3 text-sm"
+            >
+              <div className="flex min-w-0 items-center gap-2.5 text-ink">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-rose" aria-hidden="true" />
+                <span>
+                  {faultyCount === 1 ? '1 faulty router to return' : faultyCount + ' faulty routers to return'}
+                </span>
+              </div>
+              <Link to="/services/my-float">
+                <Button type="button" size="sm" variant="outline" className="min-h-10">
+                  View routers
+                </Button>
+              </Link>
+            </div>
+          )}
+
+          {hasBikeToAccept && (
+            <Link to="/services/motorbikes" className="flex min-h-11 items-center gap-2.5 rounded-xl border border-amber/50 bg-amber-tint/20 px-4 py-2 text-sm font-medium text-ink">
+              <Bike className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Confirm bike handover
+            </Link>
+          )}
+        </section>
+      )}
+
+      <div className="hidden lg:block">
+        <WorkToolsSection
+          permissionKeys={effectivePermissions}
+          roleKeys={effectiveRoles}
+          routerFloat={canWorkVisits ? floatData : undefined}
+          floatFailed={canWorkVisits && myFloat.isError}
+          onRetryFloat={() => void myFloat.refetch()}
+        />
+      </div>
     </div>
   )
 }

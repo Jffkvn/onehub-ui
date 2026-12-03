@@ -189,6 +189,7 @@ vi.mock('@/modules/field-services/api/services', () => ({
     isError: false,
   }),
   useServiceRequests: () => ({ data: { total_count: 0, limit: 50, offset: 0, rows: [] }, isLoading: false, isError: false }),
+  useServiceMotorbikes: () => ({ data: [] }),
   useMyAssignedRequests: () => ({
     data: { total_count: 0, active_count: 0, historical_count: 0, limit: 50, offset: 0, rows: [] },
     isLoading: false,
@@ -638,7 +639,7 @@ describe('Batch 7F workspace routes', () => {
   it('gives the service technician a My Service Jobs link and no construction dashboard link', async () => {
     renderRouter('/dashboard', ['service_technician'], ['service_visits.read_assigned', 'service_visits.work_assigned'])
     expect(await screen.findByRole('heading', { name: 'My field jobs today' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /My Service Jobs/i })).toHaveAttribute('href', '/services/my-jobs')
+    expect(screen.getByRole('link', { name: 'All jobs' })).toHaveAttribute('href', '/services/my-jobs')
     expect(screen.queryByRole('link', { name: /Project Cash|Daily Tracker/i })).not.toBeInTheDocument()
   })
 })

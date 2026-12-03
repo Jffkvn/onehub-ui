@@ -26,6 +26,8 @@ export function PhoneTopbar({
       className="lg:hidden sticky top-0 z-topbar flex w-full items-center justify-between gap-2 border-b border-line bg-surface/95 px-4 backdrop-blur-md"
       style={{
         paddingTop: 'env(safe-area-inset-top, 0px)',
+        paddingLeft: 'max(1rem, env(safe-area-inset-left, 0px))',
+        paddingRight: 'max(1rem, env(safe-area-inset-right, 0px))',
         minHeight: 'calc(3.5rem + env(safe-area-inset-top, 0px))',
       }}
     >

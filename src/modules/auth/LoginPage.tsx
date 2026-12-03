@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { Lock, AlertCircle } from 'lucide-react'
@@ -20,12 +20,7 @@ type LoginValues = z.infer<typeof loginSchema>
 export function LoginPage() {
   const auth = useAuth()
   const navigate = useNavigate()
-  const location = useLocation()
   const [submitError, setSubmitError] = useState('')
-
-  const rawFrom = (location.state as { from?: { pathname: string } })?.from?.pathname
-  const from =
-    rawFrom && rawFrom !== '/login' && rawFrom !== '/forbidden' ? rawFrom : '/'
 
   const accessStatusError =
     auth.status === 'access_denied'
@@ -43,10 +38,10 @@ export function LoginPage() {
   })
 
   useEffect(() => {
-    if (auth.status === 'authenticated') void navigate(from, { replace: true })
+    if (auth.status === 'authenticated') void navigate('/', { replace: true })
     if (auth.status === 'mfa_enrollment_required') void navigate('/mfa/enroll', { replace: true })
     if (auth.status === 'mfa_challenge_required') void navigate('/mfa/challenge', { replace: true })
-  }, [auth.status, navigate, from])
+  }, [auth.status, navigate])
 
   return (
     <AuthLayout

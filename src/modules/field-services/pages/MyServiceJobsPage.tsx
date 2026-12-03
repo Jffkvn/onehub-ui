@@ -1,10 +1,12 @@
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Clock, PlayCircle } from 'lucide-react'
+import { getPhoneWorkTools } from '@/config/phoneNavigation'
+import { useAuth } from '@/modules/auth/AuthProvider'
 import { PageHeader } from '@/components/patterns/PageHeader'
 import { EmptyState } from '@/components/patterns/EmptyState'
 import { Button } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { useMyAssignedRequests } from '../api/services'
+import { getEffectiveServiceAccess, useMyAssignedRequests } from '../api/services'
 import { classifyTechnicianAssignmentBucket } from '../schemas/services'
 import {
   PendingServiceOperationsBanner,
@@ -31,6 +33,10 @@ function parseSectionParam(raw: string | null): MyJobsSection {
 }
 
 export function MyServiceJobsPage() {
+  const { permissionKeys, roleKeys } = getEffectiveServiceAccess(useAuth())
+  const fieldLinks = getPhoneWorkTools(permissionKeys, roleKeys).filter(
+    (item) => item.section !== 'My Self-Service' || item.key === 'my-equipment' || item.key === 'my-announcements',
+  )
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const sectionFilter = parseSectionParam(searchParams.get('section'))
@@ -337,6 +343,19 @@ export function MyServiceJobsPage() {
             </section>
           )}
         </>
+      )}
+      {fieldLinks.length > 0 && (
+        <section className="space-y-2 lg:hidden" aria-labelledby="field-tools-title">
+          <h2 id="field-tools-title" className="font-display text-base font-semibold text-ink">Field tools</h2>
+          <div className="divide-y divide-line rounded-lg border border-line bg-surface px-4">
+            {fieldLinks.map((item) => (
+              <Link key={item.key} to={item.path} className="flex min-h-11 items-center gap-2 py-2 text-sm font-medium text-ink">
+                <item.icon className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                {item.key === 'my-router-float' ? 'My routers' : item.label}
+              </Link>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   )

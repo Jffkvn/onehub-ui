@@ -21,6 +21,7 @@ import { Switch } from '@/components/ui/Toggles'
 import { Avatar } from '@/components/ui/Wrappers'
 import { useToast } from '@/components/ui/Toast'
 import { MOCK_ROLE_PERMISSIONS } from '@/components/patterns/DevRoleSwitcher'
+import { getPermittedNav } from '@/config/navigation'
 import { primaryWorkRole, roleLabels } from '@/config/modules'
 import { useThemePreference, type ThemePreference } from '@/lib/theme'
 import { useAuth } from '@/modules/auth/AuthProvider'
@@ -69,6 +70,10 @@ export function ProfilePage() {
   const activePermissions = previewRole
     ? MOCK_ROLE_PERMISSIONS[previewRole]
     : auth.access?.permissionKeys ?? []
+
+  const hrLinks = getPermittedNav(activePermissions, activeRoles)
+    .flatMap((group) => group.section === 'My Self-Service' ? group.items : [])
+    .filter((item) => !['my-attendance', 'my-announcements', 'my-equipment'].includes(item.key))
 
   const primaryRole = primaryWorkRole(activeRoles) ?? activeRoles[0] ?? 'employee'
   const roleLabel = roleLabels[primaryRole] ?? primaryRole
@@ -159,17 +164,25 @@ export function ProfilePage() {
           </div>
         </div>
 
-        <Link
-          to="/my/profile"
-          className="mt-4 flex min-h-11 items-center justify-between gap-3 border-t border-line pt-3 text-sm font-semibold text-ink hover:text-emerald-600 dark:hover:text-emerald"
-        >
-          <span className="inline-flex items-center gap-2.5 min-w-0">
-            <UserRound className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald" aria-hidden="true" />
-            <span className="truncate">Employee details &amp; HR record</span>
-          </span>
+      </section>
+
+      <details className="rounded-xl border border-line bg-surface px-4 shadow-xs sm:px-5">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2.5 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
+          <UserRound className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald" aria-hidden="true" />
+          <span className="flex-1">My HR</span>
+          <ChevronDown className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+        </summary>
+        <Link to="/my/profile" className="flex min-h-11 items-center justify-between gap-2 border-t border-line text-sm font-medium text-ink">
+          Employee details &amp; HR record
           <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
         </Link>
-      </section>
+        {hrLinks.map((item) => (
+          <Link key={item.key} to={item.path} className="flex min-h-11 items-center justify-between gap-2 border-t border-line text-sm font-medium text-ink">
+            {item.label}
+            <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+          </Link>
+        ))}
+      </details>
 
       {/* Settings */}
       <section aria-labelledby="profile-settings-heading" className="space-y-3">

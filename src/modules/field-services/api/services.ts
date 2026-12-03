@@ -642,13 +642,13 @@ function useIntentServiceMutation<TInput>(
   })
 }
 
-export function useServiceMotorbikes() {
+export function useServiceMotorbikes(enabled = true) {
   const { identityKey, authEpoch, isAuthReady, latestRef } = useIdentityScope()
 
   return useQuery<Motorbike[]>({
     queryKey: ['field-services', 'motorbikes', identityKey, authEpoch],
     refetchInterval: 20_000,
-    enabled: isAuthReady && Boolean(identityKey),
+    enabled: enabled && isAuthReady && Boolean(identityKey),
     queryFn: async ({ signal }) => {
       if (!identityKey || !isAuthReady || signal.aborted) {
         throw new DOMException('Authenticated session is unavailable.', 'AbortError')

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@/components/ui/Toast'
 import { AppRouter } from '@/app/router'
@@ -174,12 +174,18 @@ function Deferred<T>() {
   return { promise, resolve, reject }
 }
 
-function SignOutTrigger() {
+function SessionControls() {
   const auth = useAuth()
+  const navigate = useNavigate()
   return (
-    <button type="button" onClick={() => void auth.signOut()}>
-      Test Sign Out
-    </button>
+    <>
+      <button type="button" onClick={() => void auth.signOut()}>
+        Test Sign Out
+      </button>
+      <button type="button" onClick={() => void navigate('/my')}>
+        Test Open My Workspace
+      </button>
+    </>
   )
 }
 
@@ -200,7 +206,7 @@ function renderSameTabSession(gateway: AuthGateway) {
         <AuthProvider gateway={gateway}>
           <ToastProvider>
             <MemoryRouter initialEntries={['/my']}>
-              <SignOutTrigger />
+              <SessionControls />
               <AppRouter />
             </MemoryRouter>
           </ToastProvider>
@@ -216,6 +222,8 @@ async function signInViaLoginForm(email: string) {
   fireEvent.change(emailInput, { target: { value: email } })
   fireEvent.change(passwordInput, { target: { value: 'Pass1234!' } })
   fireEvent.click(screen.getByRole('button', { name: /Sign in securely/i }))
+  await screen.findByRole('heading', { name: 'Dashboard' })
+  fireEvent.click(screen.getByRole('button', { name: 'Test Open My Workspace' }))
 }
 
 describe('MyWorkspace same-QueryClient account switching & cache isolation (P1)', () => {

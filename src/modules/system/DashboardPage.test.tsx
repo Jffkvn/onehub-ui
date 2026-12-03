@@ -102,6 +102,7 @@ vi.mock('@/modules/field-services/api/services', async () => {
     useServiceOverviewCounts: (...args: unknown[]) => mockUseServiceOverviewCounts(...args) as unknown,
     useServiceMonitorSnapshot: (...args: unknown[]) => mockUseServiceMonitorSnapshot(...args) as unknown,
     useServiceRequests: (...args: unknown[]) => mockUseServiceRequests(...args) as unknown,
+    useServiceMotorbikes: () => ({ data: [] }),
     useMyAssignedRequests: (...args: unknown[]) => mockUseMyAssignedRequests(...args) as unknown,
     useServiceActivityWindow: (...args: unknown[]) => mockUseServiceActivityWindow(...args) as unknown,
   }
@@ -645,7 +646,8 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
     expect(screen.getByRole('heading', { name: 'My field jobs today' })).toBeInTheDocument()
     expect(screen.getByText('SRV-2026-0025')).toBeInTheDocument()
     expect(screen.queryByText('SRV-2026-CONFIRMED')).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Work tools' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Next job' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Work tools' }).closest('.hidden.lg\\:block')).not.toBeNull()
   })
 
   it('renders Projects today queues on the Project Manager dashboard', async () => {
