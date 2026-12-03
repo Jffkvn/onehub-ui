@@ -4,12 +4,14 @@ import { expect, it, vi } from 'vitest'
 import { ServiceMotorbikesPage } from './ServiceMotorbikesPage'
 import { ToastProvider } from '@/components/ui/Toast'
 
-const { rpc, permissions } = vi.hoisted(() => ({ rpc: vi.fn(), permissions: ['service_requests.read', 'service_requests.dispatch'] }))
+const { rpc, permissions, acting } = vi.hoisted(() => ({
+  rpc: vi.fn(), permissions: ['service_requests.read', 'service_requests.dispatch'], acting: { id: 'dispatcher' },
+}))
 vi.mock('@/lib/supabase/client', () => ({ getSupabaseClient: () => ({ rpc }) }))
 vi.mock('@/modules/auth/AuthProvider', () => ({
   useAuth: () => ({
-    status: 'authenticated', authEpoch: 1, session: { userId: 'dispatcher' },
-    access: { profile: { id: 'dispatcher' }, permissionKeys: permissions },
+    status: 'authenticated', authEpoch: 1, session: { userId: acting.id },
+    access: { profile: { id: acting.id }, permissionKeys: permissions },
   }),
   useHasPermission: (key: string) => permissions.includes(key),
 }))
@@ -53,5 +55,78 @@ it('shows dispatch the current holder, workplace and unavailable status on a rea
     expect(screen.queryByRole('button', { name: 'Edit UAB 123C' })).not.toBeInTheDocument()
   } finally {
     if (dispatchPermission) permissions.push(dispatchPermission)
+  }
+})
+
+it('lets dispatch send a pool bike to a named recipient for confirmation', async () => {
+  const bikeId = 'a3333333-3333-4333-8333-333333333333'
+  const technician = 'a2222222-2222-4222-8222-222222222222'
+  rpc.mockImplementation((fn: string) => Promise.resolve({
+    error: null,
+    data: fn === 'rpc_service_list_motorbikes' ? [{
+      id: bikeId, number_plate: 'UAB 456C', make_model: null, chassis_number: null, holder_profile_id: null,
+      holder_name: null, parking: 'workplace', parking_site: 'Kampala depot', condition: 'good',
+      condition_note: null, availability: 'available', version: 1,
+    }] : fn === 'rpc_service_motorbike_recipients' ? [{ id: technician, name: 'Pilot technician' }] :
+      { request_id: 'a1111111-1111-4111-8111-111111111111', replayed: false, operation_type: 'service_motorbike_action', result: {} },
+  }))
+  render(<QueryClientProvider client={new QueryClient()}><ToastProvider><ServiceMotorbikesPage /></ToastProvider></QueryClientProvider>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Hand over UAB 456C' }))
+  const recipient = await screen.findByRole('option', { name: 'Pilot technician' })
+  expect(recipient).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText(/recipient/i), { target: { value: technician } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send handover' }))
+  await waitFor(() => expect(rpc.mock.calls.find(([name]) => name === 'rpc_service_motorbike_action')?.[1]).toMatchObject({
+    p_bike_id: bikeId, p_action: 'offer', p_details: { to_profile_id: technician },
+  }))
+})
+
+
+it('lets the named technician accept the bike and keep it overnight', async () => {
+  const original = permissions.slice()
+  permissions.splice(0, permissions.length, 'service_visits.work_assigned')
+  acting.id = 'a2222222-2222-4222-8222-222222222222'
+  const bikeId = 'a3333333-3333-4333-8333-333333333333'
+  const offer = 'a4444444-4444-4444-8444-444444444444'
+  let accepted = false
+  try {
+    rpc.mockImplementation((fn: string) => {
+      if (fn === 'rpc_service_motorbike_action') {
+        accepted = true
+        return Promise.resolve({ error: null, data: {
+          request_id: 'a1111111-1111-4111-8111-111111111111', replayed: false, operation_type: 'service_motorbike_action', result: {},
+        } })
+      }
+      return Promise.resolve({ error: null, data: [{
+        id: bikeId, number_plate: 'UBA 500A', make_model: null, chassis_number: null,
+        holder_profile_id: accepted ? acting.id : null, holder_name: accepted ? 'Pilot technician' : null,
+        parking: 'workplace', parking_site: 'Kampala depot', condition: 'good', condition_note: null,
+        availability: accepted ? 'assigned' : 'available', version: 1, odometer_km: 500,
+        pending_handover: accepted ? null : {
+          id: offer, from_profile_id: null, to_profile_id: acting.id, requested_by: 'a5555555-5555-4555-8555-555555555555',
+          from_name: null, to_name: 'Pilot technician', status: 'pending', requested_at: '2026-12-01T10:00:00Z',
+          responded_at: null, odometer_km: null, odometer_note: null, condition: null, condition_note: null, missing_kit: null, photo_path: null,
+        },
+      }] })
+    })
+    render(<QueryClientProvider client={new QueryClient()}><ToastProvider><ServiceMotorbikesPage /></ToastProvider></QueryClientProvider>)
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept bike' }))
+    expect(screen.getByText('Last reading: 500 km')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText(/Odometer/), { target: { value: '530' } })
+    fireEvent.click(screen.getByLabelText('I checked the bike and kit'))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm receipt' }))
+    const park = await screen.findByRole('button', { name: 'Record parking' })
+    expect(rpc.mock.calls.find(([name, args]) => name === 'rpc_service_motorbike_action' && (args as {p_action: string}).p_action === 'accept')?.[1]).toMatchObject({
+      p_bike_id: bikeId, p_details: { handover_id: offer, odometer_km: 530, condition_checked: true },
+    })
+    fireEvent.click(park)
+    fireEvent.change(screen.getByLabelText('Where will the bike stay?'), { target: { value: 'overnight' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save parking' }))
+    await waitFor(() => expect(rpc.mock.calls.find(([name, args]) => name === 'rpc_service_motorbike_action' && (args as {p_action: string}).p_action === 'park')?.[1]).toMatchObject({
+      p_bike_id: bikeId, p_details: { parking: 'overnight' },
+    }))
+  } finally {
+    permissions.splice(0, permissions.length, ...original)
+    acting.id = 'dispatcher'
   }
 })

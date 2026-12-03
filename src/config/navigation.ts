@@ -385,7 +385,7 @@ export const NAV_ITEMS: NavItem[] = [
     path: '/services/motorbikes',
     icon: Bike,
     section: 'Service Ops',
-    permission: 'service_requests.read',
+    anyOf: ['service_requests.read', 'service_visits.work_assigned'],
     disallowMonitorOnly: true,
   },
   {
@@ -626,7 +626,7 @@ function orderSectionItems(section: NavSection, items: NavItem[], primaryRole?: 
       ])
     }
     if (primaryRole === 'service_technician') {
-      return orderItemsByKeys(items, ['service-my-jobs', 'my-router-float', 'services'])
+      return orderItemsByKeys(items, ['service-my-jobs', 'service-motorbikes', 'my-router-float', 'services'])
     }
   }
   if (section === 'Inventory' && primaryRole === 'warehouse_manager') {

@@ -225,6 +225,7 @@ describe('Navigation Config & Permissions Gating', () => {
     expect(techNav.map((n) => n.section)).toEqual(['Home', 'Service Ops', 'My Self-Service'])
     expect(techNav[1].items.map((i) => i.path)).toEqual([
       '/services/my-jobs',
+      '/services/motorbikes',
       '/services/my-float',
       '/services',
     ])

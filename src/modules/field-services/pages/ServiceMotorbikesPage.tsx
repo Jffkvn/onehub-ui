@@ -8,8 +8,9 @@ import { FieldError, FormGroup, Input, Textarea } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { StatusPill } from '@/components/ui/StatusPill'
 import { useToast } from '@/components/ui/Toast'
-import { useHasPermission } from '@/modules/auth/AuthProvider'
+import { useAuth, useHasPermission } from '@/modules/auth/AuthProvider'
 import { useDispatchCandidates, useSaveServiceMotorbike, useServiceMotorbikes } from '../api/services'
+import { MotorbikeActions } from '../components/MotorbikeActions'
 import { PendingServiceOperationsBanner } from '../components/ServiceBadges'
 import { extractErrorMessage } from '../lib/pendingOperations'
 import { motorbikeConditionSchema, motorbikeParkingSchema, type Motorbike } from '../schemas/motorbikes'
@@ -42,7 +43,7 @@ function MotorbikeForm({ bike, onClose }: { bike: Motorbike | null; onClose: () 
   const formId = useId()
   const { toast } = useToast()
   const save = useSaveServiceMotorbike()
-  const candidates = useDispatchCandidates()
+  const candidates = useDispatchCandidates(!bike)
   const technicians = candidates.data?.filter((person) => person.role_keys?.includes('service_technician')) ?? []
   const [parking, setParking] = useState(bike?.parking ?? 'unconfirmed')
   const [error, setError] = useState('')
@@ -63,9 +64,9 @@ function MotorbikeForm({ bike, onClose }: { bike: Motorbike | null; onClose: () 
           number_plate: value('plate'),
           make_model: value('model') || null,
           chassis_number: value('chassis') || null,
-          holder_profile_id: value('holder') || null,
-          parking,
-          parking_site: value('workplace') || null,
+          holder_profile_id: bike ? bike.holder_profile_id : value('holder') || null,
+          parking: bike?.parking ?? parking,
+          parking_site: bike ? bike.parking_site : value('workplace') || null,
           condition: motorbikeConditionSchema.parse(value('condition')),
           condition_note: value('note') || null,
         },
@@ -101,12 +102,10 @@ function MotorbikeForm({ bike, onClose }: { bike: Motorbike | null; onClose: () 
           <FormGroup label="Chassis number" htmlFor={`${formId}-chassis`}>
             <Input id={`${formId}-chassis`} name="chassis" maxLength={40} defaultValue={bike?.chassis_number ?? ''} className="h-11 text-base sm:text-sm" />
           </FormGroup>
+          {!bike && <>
           <FormGroup label="Current holder" htmlFor={`${formId}-holder`}>
-            <select id={`${formId}-holder`} name="holder" className={selectClasses} defaultValue={bike?.holder_profile_id ?? ''}>
+            <select id={`${formId}-holder`} name="holder" className={selectClasses} defaultValue="">
               <option value="">Unassigned</option>
-              {bike?.holder_profile_id && !technicians.some((p) => p.profile_id === bike.holder_profile_id) && (
-                <option value={bike.holder_profile_id}>{bike.holder_name ?? 'Current holder'}</option>
-              )}
               {technicians.map((p) => <option key={p.profile_id} value={p.profile_id}>{p.display_name}{p.employee_number ? ` · ${p.employee_number}` : ''}</option>)}
             </select>
             {candidates.isLoading && <p className="text-xs text-soft">Loading technicians…</p>}
@@ -122,9 +121,10 @@ function MotorbikeForm({ bike, onClose }: { bike: Motorbike | null; onClose: () 
           </FormGroup>
           {parking === 'workplace' && (
             <FormGroup label="Workplace or depot" htmlFor={`${formId}-workplace`}>
-              <Input id={`${formId}-workplace`} name="workplace" maxLength={100} defaultValue={bike?.parking_site ?? ''} className="h-11 text-base sm:text-sm" />
+              <Input id={`${formId}-workplace`} name="workplace" maxLength={100} defaultValue="" className="h-11 text-base sm:text-sm" />
             </FormGroup>
           )}
+          </>}
           <FormGroup label="Condition" htmlFor={`${formId}-condition`}>
             <select id={`${formId}-condition`} name="condition" className={selectClasses} defaultValue={bike?.condition ?? 'unassessed'}>
               {Object.entries(conditionLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -141,13 +141,17 @@ function MotorbikeForm({ bike, onClose }: { bike: Motorbike | null; onClose: () 
 
 export function ServiceMotorbikesPage() {
   const canManage = useHasPermission('service_requests.dispatch')
+  const canReadAll = useHasPermission('service_requests.read')
+  const canWork = useHasPermission('service_visits.work_assigned')
+  const auth = useAuth()
+  const actor = auth.access?.profile?.id ?? auth.session?.userId ?? null
   const register = useServiceMotorbikes()
   const [editing, setEditing] = useState<Motorbike | null>()
   const bikes = register.data ?? []
 
   return (
     <div className="space-y-5">
-      <PageHeader eyebrow="Fixed Internet" title="Motorbikes" actions={canManage && (
+      <PageHeader eyebrow="Fixed Internet" title={canReadAll ? "Motorbikes" : "My Motorbikes"} actions={canManage && (
         <Button leftIcon={<Plus className="h-4 w-4" />} className="min-h-11" onClick={() => setEditing(null)}>
           Add motorbike
         </Button>
@@ -159,12 +163,14 @@ export function ServiceMotorbikesPage() {
         } />
       ) : bikes.length === 0 ? (
         <div className="rounded-lg border border-line bg-surface p-6">
-          <EmptyState icon={<Bike className="h-6 w-6" />} title="No motorbikes registered" />
+          <EmptyState icon={<Bike className="h-6 w-6" />} title={canReadAll ? "No motorbikes registered" : "No motorbike assigned"} />
         </div>
       ) : (
         <ul className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
           {bikes.map((bike) => {
-            const { label, tone } = availabilityLabels[bike.availability]
+            const { label, tone } = bike.pending_handover && bike.availability !== 'unavailable'
+              ? { label: 'Handover pending', tone: 'warning' as const }
+              : availabilityLabels[bike.availability]
             return (
               <li key={bike.id} className="min-w-0 space-y-4 rounded-lg border border-line bg-surface p-4 shadow-xs sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -184,12 +190,21 @@ export function ServiceMotorbikesPage() {
                     <dd className="break-words text-sm font-semibold text-ink">{parkingLabels[bike.parking]}</dd>
                     {bike.parking_site && <dd className="break-words text-xs text-soft">{bike.parking_site}</dd>}
                   </div>
+                  {bike.odometer_km != null && <div>
+                    <dt className="text-xs font-medium text-soft">Last odometer</dt>
+                    <dd className="text-sm font-semibold text-ink">{bike.odometer_km.toLocaleString()} km</dd>
+                  </div>}
+                  {bike.missing_kit.length > 0 && <div>
+                    <dt className="text-xs font-medium text-soft">Missing kit</dt>
+                    <dd className="text-sm font-semibold capitalize text-ink">{bike.missing_kit.join(', ')}</dd>
+                  </div>}
                   <div className="col-span-2 min-w-0">
                     <dt className="text-xs font-medium text-soft">Condition</dt>
                     <dd className="text-sm font-semibold text-ink">{conditionLabels[bike.condition]}</dd>
                     {bike.condition_note && <dd className="break-words text-sm text-soft">{bike.condition_note}</dd>}
                   </div>
                 </dl>
+                <MotorbikeActions bike={bike} actor={actor} canDispatch={canManage} canWork={canWork} />
                 {canManage && (
                   <Button variant="outline" className="min-h-10" leftIcon={<Pencil className="h-4 w-4" />}
                     aria-label={`Edit ${bike.number_plate}`} onClick={() => setEditing(bike)}>Edit</Button>

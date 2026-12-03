@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getSupabaseClient } from '@/lib/supabase/client'
 import { validatePrivateFileForUpload } from '@/lib/security/filePolicy'
-import { createPrivateDownloadUrl, createPrivateObjectPath } from '@/lib/security/privateFiles'
+import { createPrivateDownloadUrl, createPrivateObjectPath, openPrivateDownloadInNewTab } from '@/lib/security/privateFiles'
+import { toSafeHttpUrl } from '@/lib/security/safeUrl'
 import { useAuth } from '@/modules/auth/AuthProvider'
 import { MOCK_ROLE_PERMISSIONS } from '@/components/patterns/DevRoleSwitcher'
 import type { UserRole } from '@/config/modules'
@@ -49,7 +50,7 @@ import {
   type ServiceRequestsListResponse,
   type ServiceUrgentReasonCode,
 } from '../schemas/services'
-import { motorbikeListSchema, type Motorbike, type MotorbikeDetails } from '../schemas/motorbikes'
+import { motorbikeListSchema, motorbikeRecipientsSchema, type Motorbike, type MotorbikeDetails } from '../schemas/motorbikes'
 import {
   PendingOperationConflictError,
   SERVICE_DEFINITE_MESSAGE_MARKERS,
@@ -645,6 +646,7 @@ export function useServiceMotorbikes() {
 
   return useQuery<Motorbike[]>({
     queryKey: ['field-services', 'motorbikes', identityKey, authEpoch],
+    refetchInterval: 20_000,
     enabled: isAuthReady && Boolean(identityKey),
     queryFn: async ({ signal }) => {
       if (!identityKey || !isAuthReady || signal.aborted) {
@@ -658,6 +660,75 @@ export function useServiceMotorbikes() {
       return bikes
     },
   })
+}
+
+export function useMotorbikeRecipients(enabled: boolean) {
+  const { identityKey, authEpoch, isAuthReady, latestRef } = useIdentityScope()
+
+  return useQuery({
+    queryKey: ['field-services', 'motorbike-recipients', identityKey, authEpoch],
+    enabled: enabled && isAuthReady && Boolean(identityKey),
+    queryFn: async ({ signal }) => {
+      const recipients = await callServiceReadRpc('rpc_service_motorbike_recipients', undefined, motorbikeRecipientsSchema)
+      const latest = latestRef.current
+      if (signal.aborted || !latest.isAuthReady || latest.identityKey !== identityKey || latest.authEpoch !== authEpoch) {
+        throw new DOMException('Account session changed while loading recipients.', 'AbortError')
+      }
+      return recipients
+    },
+  })
+}
+
+export type MotorbikeAction = 'offer' | 'accept' | 'decline' | 'cancel' | 'park'
+
+export function useServiceMotorbikeAction() {
+  return useIntentServiceMutation<{ bikeId: string; action: MotorbikeAction; details: Record<string, unknown> }>((entry) => ({
+    intentKey: `motorbike:action:${entry.bikeId}`,
+    operationType: 'service_motorbike_action',
+    rpcName: 'rpc_service_motorbike_action',
+    payload: { p_bike_id: entry.bikeId, p_action: entry.action, p_details: entry.details },
+  }))
+}
+
+const motorbikeEvidenceBucket = 'motorbike-evidence'
+
+export function useMotorbikeEvidence() {
+  const scope = useIdentityScope()
+  const { actorId } = getEffectiveServiceAccess(useAuth())
+  const isCurrent = (snapshot: ProtectedSessionSnapshot) => isProtectedSessionCurrent(snapshot, scope.latestRef.current)
+  const snapshotSession = () => captureProtectedSessionSnapshot({
+    identityKey: scope.identityKey, authEpoch: scope.authEpoch, isReady: scope.isAuthReady,
+  })
+
+  return {
+    async upload(handoverId: string, file: File) {
+      const snapshot = snapshotSession()
+      if (!actorId) throw new Error('Sign in to upload the photo.')
+      if (file.size > 8 * 1024 * 1024) throw new Error('Use a photo up to 8 MB.')
+      const result = await validatePrivateFileForUpload(file)
+      if (!result.ok || result.extension === 'pdf') throw new Error('Choose a valid bike photo.')
+      assertProtectedSessionCurrent(snapshot, scope.latestRef.current)
+      const extension = result.extension === 'jpeg' ? 'jpg' : result.extension
+      const path = `${handoverId}/${actorId}/${crypto.randomUUID()}.${extension}`
+      const { error } = await getSupabaseClient().storage.from(motorbikeEvidenceBucket).upload(path, file, {
+        upsert: false, contentType: file.type,
+      })
+      assertProtectedSessionCurrent(snapshot, scope.latestRef.current)
+      if (error) throw toRpcError(error)
+      return path
+    },
+    async open(path: string) {
+      const snapshot = snapshotSession()
+      const opened = await openPrivateDownloadInNewTab(async () => {
+        assertProtectedSessionCurrent(snapshot, scope.latestRef.current)
+        const { data, error } = await getSupabaseClient().storage.from(motorbikeEvidenceBucket).createSignedUrl(path, 60)
+        const url = data?.signedUrl && toSafeHttpUrl(data.signedUrl, { allowedOrigins: [getSupabaseOrigin()] })
+        if (error || !url) throw new Error('Could not open the handover photo.')
+        return url
+      }, () => isCurrent(snapshot))
+      if (!opened) throw new Error('Allow pop-ups to view the handover photo.')
+    },
+  }
 }
 
 export function useSaveServiceMotorbike() {
