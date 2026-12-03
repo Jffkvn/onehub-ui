@@ -1,8 +1,9 @@
-import React, { useState } from 'react'
-import { Search, Bell, Menu, LogOut, Sun, Moon } from 'lucide-react'
+import React from 'react'
+import { Search, Bell, LogOut, Sun, Moon, Settings } from 'lucide-react'
 import { Avatar } from '@/components/ui/Wrappers'
 import { DropdownMenu } from '@/components/ui/DropdownMenu'
 import { DevRoleSwitcher } from './DevRoleSwitcher'
+import { useThemePreference } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
 export interface TopbarProps {
@@ -12,9 +13,9 @@ export interface TopbarProps {
   notificationSlot?: React.ReactNode
   userName?: string
   userAvatar?: string
+  onOpenProfile?: () => void
   onSignOut?: () => void
   actionSlot?: React.ReactNode
-  onToggleMobileSidebar?: () => void
   className?: string
 }
 
@@ -25,19 +26,13 @@ export function Topbar({
   notificationSlot,
   userName = 'User',
   userAvatar,
+  onOpenProfile,
   onSignOut,
   actionSlot,
-  onToggleMobileSidebar,
   className,
 }: TopbarProps) {
-  const [isDark, setIsDark] = useState(() =>
-    document.documentElement.classList.contains('dark'),
-  )
-
-  const toggleDarkMode = () => {
-    const isNowDark = document.documentElement.classList.toggle('dark')
-    setIsDark(isNowDark)
-  }
+  const { resolvedTheme, toggleExplicitTheme } = useThemePreference()
+  const isDark = resolvedTheme === 'dark'
 
   return (
     <header
@@ -46,17 +41,8 @@ export function Topbar({
         className,
       )}
     >
-      {/* Mobile menu and optional search */}
+      {/* Optional search */}
       <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 max-w-md">
-        <button
-          type="button"
-          onClick={onToggleMobileSidebar}
-          className="lg:hidden text-muted hover:text-ink p-1.5 rounded-md hover:bg-line/40"
-        >
-          <Menu className="h-5 w-5" />
-          <span className="sr-only">Toggle Sidebar</span>
-        </button>
-
         {onSearchChange && <div className="relative min-w-0 w-full">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
           <input
@@ -79,7 +65,7 @@ export function Topbar({
         {/* Theme Toggle Button */}
         <button
           type="button"
-          onClick={toggleDarkMode}
+          onClick={toggleExplicitTheme}
           className="rounded-md p-2 text-soft hover:bg-line/40 hover:text-ink focus:outline-none"
           title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
         >
@@ -124,6 +110,16 @@ export function Topbar({
               label: userName,
               disabled: true,
             },
+            ...(onOpenProfile
+              ? [
+                  {
+                    key: 'settings',
+                    label: 'Profile & Settings',
+                    icon: <Settings className="h-4 w-4" />,
+                    onClick: onOpenProfile,
+                  },
+                ]
+              : []),
             {
               key: 'signout',
               label: 'Sign out',

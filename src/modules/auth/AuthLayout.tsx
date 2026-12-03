@@ -28,9 +28,11 @@ export function AuthLayout({
       <main className="w-full max-w-md space-y-6">
         {/* Top Brand Chip */}
         <div className="flex flex-col items-center text-center space-y-2">
-          <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-sidebar text-emerald shadow-lg ring-1 ring-white/10">
-            <span className="font-display text-xl font-bold tracking-tight">OH</span>
-          </div>
+          <img
+            src="/favicon.svg"
+            alt="OneHub"
+            className="h-12 w-12 rounded-xl shadow-lg ring-1 ring-white/10"
+          />
           <div>
             <span className="text-xs font-semibold uppercase tracking-widest text-emerald-600">
               {eyebrow}

@@ -395,7 +395,7 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
       '/services/intake?queue=reported_to_provider',
     )
 
-    expect(screen.getByRole('link', { name: 'Log a ticket' })).toHaveAttribute('href', '/services/intake/new')
+    expect(screen.getByRole('link', { name: 'New Request' })).toHaveAttribute('href', '/services/intake/new')
     expect(screen.getByRole('link', { name: '2 awaiting assignment' })).toHaveAttribute('href', '/services/intake?queue=queued')
     expect(screen.getByRole('link', { name: '7 with the field team' })).toHaveAttribute('href', '/services/intake?queue=ongoing')
     expect(screen.getByText('Yesterday · 25 Nov')).toBeInTheDocument()
@@ -645,6 +645,7 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
     expect(screen.getByRole('heading', { name: 'My field jobs today' })).toBeInTheDocument()
     expect(screen.getByText('SRV-2026-0025')).toBeInTheDocument()
     expect(screen.queryByText('SRV-2026-CONFIRMED')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Work tools' })).toBeInTheDocument()
   })
 
   it('renders Projects today queues on the Project Manager dashboard', async () => {
@@ -822,6 +823,29 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
       expect(clockedInCard).toHaveTextContent('1')
       expect(clockedInCard).toHaveTextContent('Latest recorded · 26 Nov')
     })
+  })
+
+  it('includes My Training and My Performance in Work tools for general employees', () => {
+    mockUseAuth.mockReturnValue(
+      makeAuth(
+        'employee',
+        [
+          'attendance.clock_self',
+          'attendance.read_self',
+          'leave.read_self',
+          'payroll.self_read',
+          'training.read_self',
+          'performance.read_self',
+        ],
+        'Olivia Pope',
+      ),
+    )
+
+    renderDashboard()
+
+    expect(screen.getByRole('heading', { name: 'Work tools' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /My Training/i })).toHaveAttribute('href', '/my/training')
+    expect(screen.getByRole('link', { name: /My Performance/i })).toHaveAttribute('href', '/my/performance')
   })
 
   it('formats server activity summary labels and preserves repeat visit counts', () => {

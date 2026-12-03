@@ -147,7 +147,7 @@ export function ServiceIntakePage() {
   }
 
   useEffect(() => {
-    if (isNewRoute) setShowForm(true)
+    setShowForm(isNewRoute)
   }, [isNewRoute])
 
   useEffect(() => {
@@ -313,29 +313,53 @@ export function ServiceIntakePage() {
   const intakeQueueRows = listQuery.data?.rows ?? []
   const totalQueueCount = listQuery.data?.total_count ?? intakeQueueRows.length
 
+  const formHeading = editingId ? 'Edit Draft Request' : 'New Request'
+
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Service Intake & Provider Handoff"
-        subtitle="Log ISP installation or maintenance jobs from email/portal/phone and report verified completions back to providers."
+        title={canIntake && showForm ? formHeading : 'Service Intake & Provider Handoff'}
+        subtitle={
+          canIntake && showForm
+            ? 'Save as draft to refine details, or submit directly to Dispatch coordinators.'
+            : 'Log ISP installation or maintenance jobs and report completed work back to providers.'
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Link to="/services">
-              <Button type="button" variant="ghost" leftIcon={<ArrowLeft className="h-4 w-4" />}>
-                Service Overview
-              </Button>
-            </Link>
+            {!(canIntake && showForm) && (
+              <Link to="/services" className="hidden lg:inline-flex">
+                <Button type="button" variant="ghost" leftIcon={<ArrowLeft className="h-4 w-4" />}>
+                  Service Overview
+                </Button>
+              </Link>
+            )}
             {canIntake && !showForm && (
               <Button
                 type="button"
                 variant="primary"
+                className="min-h-11"
                 leftIcon={<FilePlus2 className="h-4 w-4" />}
                 onClick={() => {
                   resetForm()
-                  setShowForm(true)
+                  void navigate('/services/intake/new')
                 }}
               >
-                New Intake Request
+                New Request
+              </Button>
+            )}
+            {canIntake && showForm && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="min-h-10"
+                onClick={() => {
+                  resetForm()
+                  setShowForm(false)
+                  void navigate('/services/intake', { replace: true })
+                }}
+              >
+                Close Form
               </Button>
             )}
           </div>
@@ -346,29 +370,6 @@ export function ServiceIntakePage() {
 
       {canIntake && showForm && (
         <div className="rounded-lg border border-line bg-surface p-5 shadow-xs space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-            <div>
-              <h2 className="font-display text-base font-bold text-ink">
-                {editingId ? 'Edit Draft Service Request' : 'Log New Provider Service Request'}
-              </h2>
-              <p className="text-xs text-soft">
-                Save as draft to refine details, or submit directly to Dispatch coordinators.
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                resetForm()
-                setShowForm(false)
-                setSearchParams({}, { replace: true })
-              }}
-            >
-              Close Form
-            </Button>
-          </div>
-
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <FormGroup label="Provider / ISP Name" required>
               <Input
@@ -549,7 +550,7 @@ export function ServiceIntakePage() {
         </div>
       )}
 
-      {canReadAll && (
+      {canReadAll && !(canIntake && showForm) && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-base font-bold text-ink">
@@ -595,16 +596,24 @@ export function ServiceIntakePage() {
             />
           ) : intakeQueueRows.length === 0 ? (
             <EmptyState
-              title={queuePage > 1 ? 'No tickets on this page' : 'No pending intake or provider reporting tickets'}
+              title={queuePage > 1 ? 'No tickets on this page' : 'No tickets in this queue'}
               description={
                 queuePage > 1
-                  ? 'Use the pagination bar below to return to an earlier page.'
-                  : 'All active service requests are currently assigned or in field progress.'
+                  ? 'Return to an earlier page below.'
+                  : undefined
               }
               action={
                 canIntake && !showForm && queuePage === 1 ? (
-                  <Button type="button" variant="primary" onClick={() => setShowForm(true)}>
-                    Log First Request
+                  <Button
+                    type="button"
+                    variant="primary"
+                    className="min-h-11"
+                    onClick={() => {
+                      resetForm()
+                      void navigate('/services/intake/new')
+                    }}
+                  >
+                    New Request
                   </Button>
                 ) : undefined
               }
@@ -625,7 +634,7 @@ export function ServiceIntakePage() {
                       <ServicePriorityPill priority={row.priority} />
                       <ServiceStatusPill status={row.status} />
                     </div>
-                    <p className="text-sm font-medium text-ink truncate">
+                    <p className="text-sm font-medium text-ink break-words">
                       {row.site_name} ({row.area_label}) — {row.provider_name} [{row.provider_reference}]
                     </p>
                     <p className="text-xs text-muted flex flex-wrap gap-x-4 gap-y-1">

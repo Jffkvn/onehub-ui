@@ -293,5 +293,11 @@ describe('ServiceIntakePage', () => {
       }),
       true,
     )
+    const newRequestBtns = screen.getAllByRole('button', { name: 'New Request' })
+    expect(newRequestBtns.length).toBeGreaterThanOrEqual(1)
+    fireEvent.click(newRequestBtns[0])
+    expect(screen.getByTestId('intake-location')).toHaveTextContent('/services/intake/new')
+    expect(screen.getByRole('heading', { level: 1, name: 'New Request' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Log New Provider Service Request' })).not.toBeInTheDocument()
   })
 })

@@ -81,6 +81,16 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    color-scheme: light dark;
+    scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  html:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
   }
 
   body {
@@ -88,6 +98,11 @@
     font-family: Inter, sans-serif;
     font-size: 14px;
     line-height: 1.5;
+    overflow-wrap: break-word;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
   }
 
   /* Tabular figures on every numeric element by default */

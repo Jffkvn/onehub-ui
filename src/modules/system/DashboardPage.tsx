@@ -6,8 +6,8 @@ import { useEffect, useState, type ComponentType } from 'react'
 import { PageHeader } from '@/components/patterns/PageHeader'
 import { Button } from '@/components/ui/Button'
 import { StatusPill } from '@/components/ui/StatusPill'
-import { primaryWorkRole, type UserRole } from '@/config/modules'
-import { isItemPermitted, NAV_ITEMS, type NavItem } from '@/config/navigation'
+import { primaryWorkRole } from '@/config/modules'
+import { isItemPermitted, NAV_ITEMS } from '@/config/navigation'
 import { cn } from '@/lib/utils'
 import { useProtectedIdentityScope } from '@/lib/idempotency/pendingOperations'
 import { getSupabaseClient } from '@/lib/supabase/client'
@@ -28,33 +28,12 @@ import { HrWorkDashboard } from './HrWorkDashboard'
 import { ProjectManagerWorkDashboard } from './ProjectManagerWorkDashboard'
 import { TowerWorkDashboard } from './TowerWorkDashboard'
 import { WarehouseWorkDashboard } from './WarehouseWorkDashboard'
+import { WorkToolsSection } from './WorkToolsSection'
 import type { WorkAccess } from './useWorkRead'
 import { systemSessionGuard } from './systemSession'
 import { workTimezone } from './workDashboardData'
 import { WorkIcon, type WorkAccent, workCardTones, workPanel as panel } from './WorkDashboardLayout'
 
-const shortcuts = [
-  'service-my-jobs', 'my-router-float', 'service-intake', 'service-dispatch', 'service-monitor',
-  'projects', 'cash', 'router-float', 'requests', 'employee-equipment', 'returns',
-  'employees', 'reports', 'users', 'settings', 'audit',
-  'my-attendance', 'my', 'my-leave', 'my-equipment',
-]
-const roleShortcuts: Partial<Record<UserRole, string[]>> = {
-  cfo: ['payroll', 'advances', 'reimbursements', 'cash'],
-  project_manager: ['projects', 'cash', 'requests'],
-  super_admin: ['users', 'audit', 'settings'],
-  employee: ['my-attendance', 'my-leave', 'my-payslips', 'my'],
-}
-const shortcutTones: Partial<Record<NavItem['section'], WorkAccent['tone']>> = {
-  'Service Ops': 'blue',
-  Operations: 'blue',
-  Inventory: 'teal',
-  Custody: 'teal',
-  Finance: 'violet',
-  System: 'blue',
-  People: 'violet',
-  'My Self-Service': 'teal',
-}
 const roleDashboards: Partial<Record<string, ComponentType<WorkAccess>>> = {
   managing_director: DirectorWorkDashboard,
   hr_admin: HrWorkDashboard,
@@ -180,9 +159,6 @@ export default function DashboardPage() {
   const canOpen = (key: string) => permitted.some((item) => item.key === key)
   const live = scope.isAuthReady && !(import.meta.env.DEV && auth.devPreviewRole)
   const primaryRole = primaryWorkRole(roleKeys)
-  const preferredActions = primaryRole ? roleShortcuts[primaryRole] ?? [] : []
-  const actions = [...new Set([...preferredActions, ...shortcuts])]
-    .flatMap((key) => permitted.find((item) => item.key === key) ?? [])
   const canReadService = hasPermission('service_requests.read')
   const canMonitor = canOpen('service-monitor')
   const canDispatchOrReview =
@@ -298,25 +274,19 @@ export default function DashboardPage() {
           canMyJobs={canOpen('service-my-jobs')}
           canAttend={canOpen('my-attendance')}
           canWorkVisits={hasPermission('service_visits.work_assigned')}
+          permissionKeys={permissionKeys}
+          roleKeys={roleKeys}
         />
       ) : (
         <>
           {metrics.length > 0 && <section aria-label="Work overview" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {metrics.map((metric) => <MetricCard key={metric.label} {...metric} />)}
           </section>}
-          <section aria-labelledby="dashboard-actions" className="space-y-3">
-            <h2 id="dashboard-actions" className="font-display text-lg font-semibold">Quick actions</h2>
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-              {actions.map((item) => (
-                <Link key={item.key} to={item.path} className="group flex items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-base font-medium hover:border-emerald hover:text-emerald-600">
-                  <WorkIcon icon={item.icon} tone={shortcutTones[item.section] ?? "teal"} className="size-9" />
-                  {item.label}
-                  <ArrowUpRight aria-hidden="true" className="ml-auto h-4 w-4 shrink-0 text-muted group-hover:text-emerald" />
-                </Link>
-              ))}
-            </div>
-          </section>
+          <WorkToolsSection permissionKeys={permissionKeys} roleKeys={roleKeys} />
         </>
+      )}
+      {!isServiceTechnicianView && !showFallback && (
+        <WorkToolsSection permissionKeys={permissionKeys} roleKeys={roleKeys} />
       )}
       {live && showFallback && <RecentNotifications />}
     </div>

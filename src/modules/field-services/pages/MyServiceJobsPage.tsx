@@ -112,7 +112,7 @@ export function MyServiceJobsPage() {
     <div className="space-y-6">
       <PageHeader
         title="My Service Jobs"
-        subtitle="Your active customer visits, completed work awaiting review, and past jobs."
+        subtitle="Active visits, work awaiting review, and past jobs."
       />
 
       <PendingServiceOperationsBanner intentPrefix="service:visit:" />

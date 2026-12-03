@@ -1,0 +1,89 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ToastProvider } from '@/components/ui/Toast'
+import { ProfilePage } from './ProfilePage'
+
+const mockUseAuth = vi.fn()
+const mockSetPreferenceMutate = vi.fn()
+
+vi.mock('@/modules/auth/AuthProvider', () => ({
+  useAuth: () => mockUseAuth() as unknown,
+}))
+
+vi.mock('@/modules/notifications/api/notifications', () => ({
+  NOTIFICATION_CATEGORIES: ['service_urgent', 'attendance'],
+  NOTIFICATION_CATEGORY_META: {
+    service_urgent: {
+      label: 'Urgent Field Service Alerts',
+      description: 'Mandatory alerts.',
+      lockedOn: true,
+    },
+    attendance: {
+      label: 'Attendance & Corrections',
+      description: 'Clock reminders.',
+    },
+  },
+  useNotificationPreferences: () => ({
+    data: [{ profile_id: 'p1', category: 'attendance', email_enabled: true }],
+    isError: false,
+    refetch: vi.fn(),
+  }),
+  useSetNotificationEmailPreference: () => ({
+    mutateAsync: mockSetPreferenceMutate,
+    isPending: false,
+  }),
+}))
+
+describe('ProfilePage', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+    document.documentElement.classList.remove('dark')
+    mockSetPreferenceMutate.mockReset()
+  })
+
+  it('shows identity, Settings (appearance & notifications), and Sign out', () => {
+    const signOut = vi.fn().mockResolvedValue(undefined)
+    mockUseAuth.mockReturnValue({
+      status: 'authenticated',
+      devPreviewRole: null,
+      session: { userId: 'tech-1', email: 'isaac@egypro.co.ug' },
+      access: {
+        profile: { id: 'tech-1', displayName: 'Isaac Ssemanda', status: 'active' },
+        roleKeys: ['service_technician'],
+        permissionKeys: ['service_visits.read_assigned'],
+      },
+      signOut,
+    })
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <MemoryRouter initialEntries={['/profile']}>
+            <ProfilePage />
+          </MemoryRouter>
+        </ToastProvider>
+      </QueryClientProvider>,
+    )
+
+    expect(screen.getByText('Isaac Ssemanda')).toBeInTheDocument()
+    expect(screen.getByText('Service Technician')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Employee details/i })).toHaveAttribute('href', '/my/profile')
+
+    // Theme switching works in Settings
+    fireEvent.click(screen.getByRole('button', { name: 'Dark' }))
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(window.localStorage.getItem('onehub-theme')).toBe('dark')
+
+    // Notification preferences expandable
+    fireEvent.click(screen.getByRole('button', { name: /Notification alerts/i }))
+    expect(screen.getByText('Urgent Field Service Alerts')).toBeInTheDocument()
+    expect(screen.getByText('Attendance & Corrections')).toBeInTheDocument()
+
+    // Sign out works
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(signOut).toHaveBeenCalledTimes(1)
+  })
+})

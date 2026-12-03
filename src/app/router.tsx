@@ -134,6 +134,11 @@ const MyWorkspacePage = lazy(() =>
     default: m.MyWorkspacePage,
   })),
 )
+const ProfilePage = lazy(() =>
+  import('@/modules/portal/pages/ProfilePage').then((m) => ({
+    default: m.ProfilePage,
+  })),
+)
 const MyAttendancePage = lazy(() =>
   import('@/modules/attendance/pages/MyAttendancePage').then((m) => ({
     default: m.MyAttendancePage,
@@ -222,8 +227,12 @@ function ProtectedShellLayout() {
     <AppShell
       activePath={location.pathname.startsWith('/projects/') || location.pathname.startsWith('/tracker/')
         ? '/ops/projects' : location.pathname}
-      onNavigate={(path) => {
-        void navigate(path)
+      onNavigate={(path, options) => {
+        if (options?.delta) {
+          void navigate(options.delta)
+        } else {
+          void navigate(path)
+        }
       }}
     >
       <Suspense fallback={<RouteLoadingFallback />}>
@@ -231,6 +240,7 @@ function ProtectedShellLayout() {
           {/* Overview (monitor-only display accounts are blocked from staff portals) */}
           <Route element={<RequirePermission disallowMonitorOnly />}>
             <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/profile" element={<ProfilePage />} />
             <Route path="/my" element={<MyWorkspacePage />} />
             <Route path="/my/profile" element={<MyWorkspacePage />} />
           </Route>

@@ -34,6 +34,8 @@ import {
 } from '@/modules/field-services/schemas/services'
 import { readMyRouterFloat, readRouterFloatOverview } from '@/modules/warehouse/router-float/routerFloatApi'
 
+import type { UserRole } from '@/config/modules'
+import { WorkToolsSection } from './WorkToolsSection'
 import { WorkIcon, type WorkAccent, workCardTones, workPanel as panel } from './WorkDashboardLayout'
 const liveRefreshMs = 30_000
 
@@ -132,8 +134,8 @@ export function ServiceDeskDashboard({
   return (
     <div className="space-y-5">
       <PageHeader title="Service desk" className="[&_h1]:sm:text-2xl" actions={canIntake &&
-        <Link to="/services/intake/new" className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700">
-          <FilePlus2 aria-hidden="true" className="h-4 w-4" /> Log a ticket
+        <Link to="/services/intake/new" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700">
+          <FilePlus2 aria-hidden="true" className="h-4 w-4" /> New Request
         </Link>} />
       <section className={cn(panel, 'flex flex-wrap items-center justify-between gap-3', overview.isError
         ? workCardTones.warning : 'border-emerald/25 bg-emerald-tint')} aria-label="Live service queue">
@@ -210,7 +212,7 @@ export function ServiceDeskDashboard({
                   : `/services/requests/${row.id}?from=${encodeURIComponent('/dashboard')}`
 
               return (
-                <li key={row.id} className="flex items-center justify-between gap-4 py-3">
+                <li key={row.id} className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs font-semibold text-ink">{row.internal_code}</span>
@@ -221,10 +223,11 @@ export function ServiceDeskDashboard({
                       {row.site_name} ({row.area_label}) — {row.provider_name} [{row.provider_reference}]
                     </p>
                   </div>
-                  <Link to={targetPath} className="shrink-0">
+                  <Link to={targetPath} className="shrink-0 self-start sm:self-auto">
                     <Button
                       type="button"
                       size="sm"
+                      className="min-h-10"
                       variant={row.status === 'coordinator_reviewed' ? 'primary' : 'outline'}
                     >
                       {row.status === 'draft' ? 'Resume Draft' : 'Report to Provider'}
@@ -390,7 +393,7 @@ export function ServiceCoordinatorDashboard({
               const step = getCoordinatorNextStep(row)
               const overdue = isServiceRequestOverdue(row)
               return (
-                <li key={row.id} className="flex items-center justify-between gap-4 py-3">
+                <li key={row.id} className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs font-semibold text-ink">{row.internal_code}</span>
@@ -421,8 +424,8 @@ export function ServiceCoordinatorDashboard({
                       )}
                     </p>
                   </div>
-                  <Link to={`/services/requests/${row.id}?from=${encodeURIComponent('/dashboard')}`} className="shrink-0">
-                    <Button type="button" size="sm" variant="secondary">
+                  <Link to={`/services/requests/${row.id}?from=${encodeURIComponent('/dashboard')}`} className="shrink-0 self-start sm:self-auto">
+                    <Button type="button" size="sm" variant="secondary" className="min-h-10">
                       {step.label}
                     </Button>
                   </Link>
@@ -472,12 +475,16 @@ export function ServiceTechnicianDashboard({
   canMyJobs,
   canAttend = false,
   canWorkVisits,
+  permissionKeys = [],
+  roleKeys = [],
 }: {
   scope: IdentityScopeRef
   live: boolean
   canMyJobs: boolean
   canAttend?: boolean
   canWorkVisits: boolean
+  permissionKeys?: readonly string[]
+  roleKeys?: readonly UserRole[]
 }) {
   const shift = useAttendanceTodayContext(live && canAttend)
   const activeJobs = useMyAssignedRequests(6, 0, {
@@ -506,26 +513,37 @@ export function ServiceTechnicianDashboard({
   const floatData = myFloat.data
   const pendingCount = floatData?.pending_count ?? 0
   const faultyCount = floatData?.faulty_count ?? 0
+  const effectivePermissions =
+    permissionKeys.length > 0
+      ? permissionKeys
+      : [
+          ...(canMyJobs ? ['service_visits.read_assigned'] : []),
+          ...(canWorkVisits ? ['service_visits.work_assigned'] : []),
+          ...(canAttend ? ['attendance.clock_self', 'attendance.read_self'] : []),
+        ]
+  const effectiveRoles: readonly UserRole[] = roleKeys.length > 0 ? roleKeys : ['service_technician']
 
   return (
     <div className="space-y-5">
       {canAttend && (
         <section aria-label="Today’s shift" className={cn(panel, 'flex flex-wrap items-center justify-between gap-3 border-emerald/25 bg-emerald-tint')}>
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <WorkIcon icon={Clock} tone="teal" />
-            <div>
+            <div className="min-w-0">
               <h2 className="font-display text-lg font-semibold text-ink">Today’s shift</h2>
               <p className="mt-0.5 text-sm text-soft">
                 {shift.isError ? 'Attendance unavailable' : !shift.data ? 'Checking attendance…'
                   : !shift.data.enabled ? 'Live clock-ins are paused'
-                    : !shift.data.enrolled ? 'Attendance is not set up for your account'
+                    : !shift.data.enrolled ? 'Attendance is not set up'
                       : shift.data.day?.clock_out_at ? 'Clocked out at ' + formatTimeInZone(shift.data.day.clock_out_at, shift.data.timezone)
                         : shift.data.day?.clock_in_at ? 'Clocked in at ' + formatTimeInZone(shift.data.day.clock_in_at, shift.data.timezone)
                           : shift.data.is_workday ? 'Ready to clock in' : 'No shift scheduled today'}
               </p>
             </div>
           </div>
-          <Link to="/my/attendance" className="rounded-lg border border-emerald/30 bg-surface px-3 py-2 text-sm font-medium hover:border-emerald">My Attendance</Link>
+          <Link to="/my/attendance" className="inline-flex min-h-10 items-center rounded-lg border border-emerald/30 bg-surface px-3 py-2 text-sm font-medium hover:border-emerald">
+            My Attendance
+          </Link>
         </section>
       )}
       {pendingCount > 0 && (
@@ -533,14 +551,14 @@ export function ServiceTechnicianDashboard({
           role="status"
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber/50 bg-amber-tint/20 px-4 py-3 text-sm"
         >
-          <div className="flex items-center gap-2.5 text-ink">
+          <div className="flex min-w-0 items-center gap-2.5 text-ink">
             <Router className="h-4 w-4 shrink-0 text-amber" aria-hidden="true" />
             <span>
-              <strong>{pendingCount}</strong> CPE router(s) awaiting your counter pickup confirmation.
+              <strong>{pendingCount}</strong> router(s) awaiting pickup confirmation.
             </span>
           </div>
           <Link to="/services/my-float">
-            <Button type="button" size="sm" variant="primary">
+            <Button type="button" size="sm" variant="primary" className="min-h-10">
               Confirm Pickup
             </Button>
           </Link>
@@ -552,40 +570,54 @@ export function ServiceTechnicianDashboard({
           role="status"
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose/40 bg-rose-tint/15 px-4 py-3 text-sm"
         >
-          <div className="flex items-center gap-2.5 text-ink">
+          <div className="flex min-w-0 items-center gap-2.5 text-ink">
             <AlertTriangle className="h-4 w-4 shrink-0 text-rose" aria-hidden="true" />
             <span>
-              <strong>{faultyCount}</strong> faulty CPE router(s) pending return to warehouse (still counted in your
-              5-router float).
+              <strong>{faultyCount}</strong> faulty router(s) to return to warehouse.
             </span>
           </div>
           <Link to="/services/my-float">
-            <Button type="button" size="sm" variant="outline">
+            <Button type="button" size="sm" variant="outline" className="min-h-10">
               View My Float
             </Button>
           </Link>
         </div>
       )}
 
+      {/* Consolidated Jobs Section (active list + stage links in one card) */}
       <section aria-labelledby="tech-active-jobs" className={cn(panel, 'space-y-3')}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 id="tech-active-jobs" className="flex items-center gap-3 font-display text-lg font-semibold text-ink">
-              <WorkIcon icon={Wrench} tone="blue" /> My Active Service Jobs
-            </h2>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link to="/services/my-jobs?section=historical">
-              <Button type="button" size="sm" variant="outline">
-                Past Jobs{historicalCount !== undefined ? ` (${historicalCount})` : ''}
-              </Button>
-            </Link>
-            <Link to="/services/my-jobs">
-              <Button type="button" size="sm" variant="outline">
-                Open My Service Jobs
-              </Button>
-            </Link>
-          </div>
+          <h2 id="tech-active-jobs" className="flex items-center gap-3 font-display text-lg font-semibold text-ink">
+            <WorkIcon icon={Wrench} tone="blue" /> My Active Service Jobs
+          </h2>
+          <Link to="/services/my-jobs">
+            <Button type="button" size="sm" variant="outline" className="min-h-10">
+              Open My Service Jobs
+            </Button>
+          </Link>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2" aria-label="Job counts">
+          <Link
+            to="/services/my-jobs?section=active"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-canvas px-3 py-1 text-xs font-semibold text-ink hover:border-emerald"
+          >
+            <span>My Active Jobs</span>
+            <span className="tabular-nums text-emerald-600 dark:text-emerald">{activeCount ?? '—'}</span>
+          </Link>
+          <Link
+            to="/services/my-jobs?section=awaiting_review"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-canvas px-3 py-1 text-xs font-semibold text-ink hover:border-emerald"
+          >
+            <span>Awaiting Review</span>
+            <span className="tabular-nums text-violet">{awaitingReviewCount ?? '—'}</span>
+          </Link>
+          <Link
+            to="/services/my-jobs?section=historical"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-canvas px-3 py-1 text-xs font-semibold text-ink hover:border-emerald"
+          >
+            <span>Past Jobs{historicalCount !== undefined ? ` (${historicalCount})` : ''}</span>
+          </Link>
         </div>
 
         {activeJobs.isPending ? (
@@ -602,13 +634,12 @@ export function ServiceTechnicianDashboard({
         ) : actionableRows.length === 0 ? (
           <EmptyState
             title="No active jobs assigned"
-            description="Assigned fiber installation and maintenance tickets appear here automatically."
             icon={<CheckCircle2 className="h-5 w-5" />}
           />
         ) : (
           <ul className="divide-y divide-line">
             {actionableRows.map((job) => (
-              <li key={job.id} className="flex items-center justify-between gap-4 py-3">
+              <li key={job.id} className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-semibold text-ink">{job.internal_code}</span>
@@ -633,8 +664,8 @@ export function ServiceTechnicianDashboard({
                     {job.site_name} ({job.area_label}) · {job.provider_name}
                   </p>
                 </div>
-                <Link to={`/services/requests/${job.id}?from=${encodeURIComponent('/dashboard')}`} className="shrink-0">
-                  <Button type="button" size="sm" variant="primary">
+                <Link to={`/services/requests/${job.id}?from=${encodeURIComponent('/dashboard')}`} className="shrink-0 self-start sm:self-auto">
+                  <Button type="button" size="sm" variant="primary" className="min-h-10">
                     {job.open_visit_id ? 'Continue Visit' : 'Open Job'}
                   </Button>
                 </Link>
@@ -644,54 +675,13 @@ export function ServiceTechnicianDashboard({
         )}
       </section>
 
-      <section aria-label="Technician work overview" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <ActionCard
-          label="My Active Jobs"
-          accent={{ icon: Wrench, tone: "blue" }}
-          value={activeCount}
-          hint="Assigned, in-progress, or follow-up jobs"
-          path="/services/my-jobs?section=active"
-          tone={(activeCount ?? 0) > 0 ? 'success' : 'default'}
-          failed={activeJobs.isError}
-          onRetry={() => void activeJobs.refetch()}
-        />
-        <ActionCard
-          label="Awaiting Review"
-          accent={{ icon: ClipboardCheck, tone: "violet" }}
-          value={awaitingReviewCount}
-          hint="Completed visits awaiting review or sign-off"
-          path="/services/my-jobs?section=awaiting_review"
-          failed={activeJobs.isError}
-          onRetry={() => void activeJobs.refetch()}
-        />
-        {canWorkVisits && (
-          <>
-            <ActionCard
-              label="Ready to Install"
-              accent={{ icon: Router, tone: "teal" }}
-              value={floatData?.confirmed_count}
-              hint="Confirmed CPE routers in your bag"
-              path="/services/my-float"
-              failed={myFloat.isError}
-              onRetry={() => void myFloat.refetch()}
-            />
-            <ActionCard
-              label="Float Used"
-              accent={{ icon: Router, tone: faultyCount > 0 ? "rose" : pendingCount > 0 ? "amber" : "blue" }}
-              value={floatData ? `${floatData.active_total} / ${floatData.cap}` : undefined}
-              hint={
-                floatData
-                  ? `Pending pickup: ${floatData.pending_count} · Faulty: ${floatData.faulty_count}`
-                  : '5-router allowance including pending & faulty'
-              }
-              path="/services/my-float"
-              tone={faultyCount > 0 ? 'danger' : pendingCount > 0 ? 'warning' : 'default'}
-              failed={myFloat.isError}
-              onRetry={() => void myFloat.refetch()}
-            />
-          </>
-        )}
-      </section>
+      <WorkToolsSection
+        permissionKeys={effectivePermissions}
+        roleKeys={effectiveRoles}
+        routerFloat={canWorkVisits ? floatData : undefined}
+        floatFailed={canWorkVisits && myFloat.isError}
+        onRetryFloat={() => void myFloat.refetch()}
+      />
     </div>
   )
 }

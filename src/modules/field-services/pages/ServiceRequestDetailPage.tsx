@@ -897,7 +897,7 @@ export function ServiceRequestDetailPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-2">
-        <Link to={backTarget.path}>
+        <Link to={backTarget.path} className="hidden lg:inline-flex">
           <Button type="button" variant="ghost" size="sm" leftIcon={<ArrowLeft className="h-4 w-4" />}>
             {backTarget.label}
           </Button>
@@ -906,6 +906,7 @@ export function ServiceRequestDetailPage() {
           type="button"
           variant="ghost"
           size="sm"
+          className="ml-auto min-h-10"
           leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
           onClick={() => void detailQuery.refetch()}
         >

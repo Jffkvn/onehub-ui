@@ -33,12 +33,12 @@ export function Tabs({ defaultValue, value, onValueChange, tabs, className, list
       onValueChange={onValueChange}
       className={cn('w-full', className)}
     >
-      <RadixTabs.List className={cn('flex border-b border-line gap-4', listClassName)}>
+      <RadixTabs.List className={cn('flex flex-wrap sm:flex-nowrap border-b border-line gap-x-4 gap-y-1 max-w-full', listClassName)}>
         {tabs.map((tab) => (
           <RadixTabs.Trigger
             key={tab.value}
             value={tab.value}
-            className="flex items-center gap-2 border-b-2 border-transparent pb-2.5 pt-1 text-sm font-medium text-muted transition-colors hover:text-ink data-[state=active]:border-emerald data-[state=active]:font-semibold data-[state=active]:text-ink focus-visible:outline-2 focus-visible:outline-emerald focus-visible:outline-offset-2"
+            className="flex min-h-10 whitespace-nowrap items-center gap-2 border-b-2 border-transparent pb-2 pt-1.5 text-sm font-medium text-muted transition-colors hover:text-ink data-[state=active]:border-emerald data-[state=active]:font-semibold data-[state=active]:text-ink focus-visible:outline-2 focus-visible:outline-emerald focus-visible:outline-offset-2"
           >
             <span>{tab.label}</span>
             {tab.badge}
