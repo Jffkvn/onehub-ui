@@ -16,9 +16,9 @@ import {
 import { PageHeader } from '@/components/patterns/PageHeader'
 import { KpiCard } from '@/components/patterns/KpiCard'
 import { DataTable, type ColumnDef } from '@/components/patterns/DataTable'
-import { DetailSlideOver } from '@/components/patterns/DetailSlideOver'
 import { EmptyState } from '@/components/patterns/EmptyState'
 import { Button } from '@/components/ui/Button'
+import { Dialog } from '@/components/ui/Dialog'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
 import { StatusPill } from '@/components/ui/StatusPill'
@@ -113,7 +113,8 @@ function AttendanceWorkspace({ search, linkedRecord }: {
   const [dismissedCorrection, setDismissedCorrection] = useState(false)
   const resultsRef = useRef<HTMLHeadingElement>(null)
 
-  // Slide-over & modal targets
+  // Modal targets
+  const detailsTriggerRef = useRef<HTMLButtonElement>(null)
   const [inspectedRegisterRow, setSelectedRegisterRow] = useState<RegisterRow | null>(null)
   const [dismissedLinkedDay, setDismissedLinkedDay] = useState(false)
   const [hrCorrectionTarget, setHrCorrectionTarget] = useState<RegisterRow | null>(null)
@@ -270,13 +271,18 @@ function AttendanceWorkspace({ search, linkedRecord }: {
           size="sm"
           variant="outline"
           leftIcon={<Eye className="h-3.5 w-3.5" />}
-          onClick={() => setSelectedRegisterRow(row)}
+          onClick={(event) => openRegisterDetails(row, event.currentTarget)}
         >
           Details
         </Button>
       ),
     },
   ]
+
+  function openRegisterDetails(row: RegisterRow, trigger: HTMLButtonElement) {
+    detailsTriggerRef.current = trigger
+    setSelectedRegisterRow(row)
+  }
 
   function openRegisterFilter(status: string) {
     setStatusFilter(status)
@@ -436,7 +442,7 @@ function AttendanceWorkspace({ search, linkedRecord }: {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => setSelectedRegisterRow(row)}
+                  onClick={(event) => openRegisterDetails(row, event.currentTarget)}
                 >
                   Details
                 </Button>
@@ -724,8 +730,7 @@ function AttendanceWorkspace({ search, linkedRecord }: {
 
       <Tabs value={activeTab} onValueChange={setActiveTab} tabs={tabs} listClassName="flex-wrap gap-y-0" />
 
-      {/* Register Row Inspection SlideOver */}
-      <DetailSlideOver
+      <Dialog
         open={Boolean(selectedRegisterRow)}
         onOpenChange={(open) => {
           if (!open) {
@@ -733,145 +738,161 @@ function AttendanceWorkspace({ search, linkedRecord }: {
             setDismissedLinkedDay(true)
           }
         }}
-        title={selectedRegisterRow?.employee_name ?? ''}
-        idText={
-          selectedRegisterRow
-            ? `${selectedRegisterRow.employee_number} · ${selectedRegisterRow.local_date}`
-            : undefined
-        }
-        statusPill={
-          selectedRegisterRow ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <RecordStatePill state={selectedRegisterRow.effective_state} />
-              <EarlyDeparturePill row={selectedRegisterRow} />
-              <PolicyProvenancePill
-                policyVerified={selectedRegisterRow.policy_verified}
-                recordState={selectedRegisterRow.effective_state}
-              />
-            </div>
-          ) : undefined
-        }
-        stats={
-          selectedRegisterRow
-            ? [
-                {
-                  label: 'Started At',
-                  value: formatTimeInZone(selectedRegisterRow.clock_in_at, selectedRegisterRow.timezone),
-                },
-                {
-                  label: 'Ended At',
-                  value: formatTimeInZone(selectedRegisterRow.clock_out_at, selectedRegisterRow.timezone),
-                },
-                {
-                  label: 'Work Mode',
-                  value: <WorkModePill mode={selectedRegisterRow.work_mode} />,
-                },
-                {
-                  label: 'Punctuality',
-                  value: <PunctualityPill punctuality={selectedRegisterRow.punctuality} />,
-                },
-              ]
-            : undefined
-        }
-        sections={
-          selectedRegisterRow
-            ? [
-                {
-                  title: 'Location & Provenance',
-                  content: (
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap gap-2">
-                        <LocationCheckPill
-                          locationCheck={selectedRegisterRow.clock_in_location_check}
-                          distanceM={selectedRegisterRow.clock_in_distance_m}
-                        />
-                        {selectedRegisterRow.clock_out_location_check && (
-                          <LocationCheckPill
-                            locationCheck={selectedRegisterRow.clock_out_location_check}
-                            distanceM={selectedRegisterRow.clock_out_distance_m}
-                          />
-                        )}
-                      </div>
-                      <p>
-                        Workplace: <strong className="text-ink">{selectedRegisterRow.workplace_name ?? 'None'}</strong> · Schedule:{' '}
-                        <strong className="text-ink">
-                          {selectedRegisterRow.policy_verified === false
-                            ? 'Unknown / Unverified'
-                            : (selectedRegisterRow.schedule_name ?? 'None')}
-                        </strong>
-                      </p>
-                    </div>
-                  ),
-                },
-                ...(selectedRegisterRow.early_departure_review ? [{
-                  title: 'Early Departure Review',
-                  content: (
-                    <EarlyDepartureReview
-                      key={`${selectedRegisterRow.attendance_day_id}:${selectedRegisterRow.clock_out_at}`}
-                      row={selectedRegisterRow}
-                      onReviewCorrection={pendingClockOutCorrection
-                        ? () => setDecisionTarget({ kind: 'correction', row: pendingClockOutCorrection })
-                        : undefined}
-                    />
-                  ),
-                }] : []),
-                {
-                  title: 'Review & Extra Time',
-                  content: (
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap gap-2">
-                        <WorkflowStatusPill status={selectedRegisterRow.review_status} />
-                        <WorkflowStatusPill status={selectedRegisterRow.explanation_status} />
-                      </div>
-                      {selectedRegisterRow.early_departure_minutes && !selectedRegisterRow.early_departure_review && (
-                        <p className="text-amber font-medium">
-                          Clocked out {formatMinutesDuration(selectedRegisterRow.early_departure_minutes)} before the shift ended.
-                        </p>
-                      )}
-                      {selectedRegisterRow.extra_minutes > 0 && (
-                        <p className="text-amber font-medium">
-                          Extra time beyond shift: +{formatMinutesDuration(selectedRegisterRow.extra_minutes)}
-                        </p>
-                      )}
-                    </div>
-                  ),
-                },
-              ]
-            : undefined
-        }
-        footer={
-          canManage && selectedRegisterRow ? (
-            <div className="flex flex-wrap items-center gap-2 w-full">
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          const trigger = detailsTriggerRef.current
+          const target = trigger?.isConnected ? trigger : resultsRef.current
+          target?.focus({ preventScroll: true })
+        }}
+        className="max-w-2xl rounded-xl"
+        title={selectedRegisterRow && (
+          <span className="block break-words text-xl sm:text-2xl">{selectedRegisterRow.employee_name}</span>
+        )}
+        description={selectedRegisterRow && (
+          <span className="text-sm">
+            {formatLocalDateLabel(selectedRegisterRow.local_date)}
+            {' · '}
+            <span className="font-mono text-xs">{selectedRegisterRow.employee_number}</span>
+          </span>
+        )}
+        footer={canManage && selectedRegisterRow && (
+          <div className="grid w-full gap-2.5 sm:flex sm:justify-end">
+            {(selectedRegisterRow.clock_in_punch_id || selectedRegisterRow.clock_out_punch_id) && (
               <Button
-                size="sm"
-                variant="primary"
-                leftIcon={<FileEdit className="h-3.5 w-3.5" />}
-                onClick={() => {
-                  setHrCorrectionTarget(selectedRegisterRow)
-                }}
+                variant="outline"
+                leftIcon={<MapPin className="h-4 w-4" />}
+                className="min-h-11"
+                onClick={() => setFieldEvidencePunchId(
+                  selectedRegisterRow.clock_in_punch_id ?? selectedRegisterRow.clock_out_punch_id ?? null,
+                )}
               >
-                Direct HR Correction
+                Inspect Raw GPS
               </Button>
-              {(selectedRegisterRow.clock_in_punch_id || selectedRegisterRow.clock_out_punch_id) && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  leftIcon={<MapPin className="h-3.5 w-3.5" />}
-                  onClick={() => {
-                    const targetPunch =
-                      selectedRegisterRow.clock_in_punch_id ??
-                      selectedRegisterRow.clock_out_punch_id ??
-                      null
-                    setFieldEvidencePunchId(targetPunch)
-                  }}
-                >
-                  Inspect Raw GPS
-                </Button>
-              )}
-            </div>
-          ) : undefined
-        }
-      />
+            )}
+            <Button
+              leftIcon={<FileEdit className="h-4 w-4" />}
+              className="min-h-11"
+              onClick={() => setHrCorrectionTarget(selectedRegisterRow)}
+            >
+              Direct HR Correction
+            </Button>
+          </div>
+        )}
+      >
+        {selectedRegisterRow && (
+          <div className="space-y-5">
+            <section aria-labelledby="attendance-clock-activity" className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 id="attendance-clock-activity" className="font-display text-base font-semibold text-ink">Clock activity</h3>
+                <div className="flex flex-wrap gap-1.5">
+                  <RecordStatePill state={selectedRegisterRow.effective_state} />
+                  <EarlyDeparturePill row={selectedRegisterRow} />
+                  <PolicyProvenancePill
+                    policyVerified={selectedRegisterRow.policy_verified}
+                    recordState={selectedRegisterRow.effective_state}
+                  />
+                </div>
+              </div>
+              <dl className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                {[
+                  {
+                    label: 'Clock-in',
+                    at: selectedRegisterRow.clock_in_at,
+                    check: selectedRegisterRow.clock_in_location_check,
+                    distance: selectedRegisterRow.clock_in_distance_m,
+                  },
+                  {
+                    label: 'Clock-out',
+                    at: selectedRegisterRow.clock_out_at,
+                    check: selectedRegisterRow.clock_out_location_check,
+                    distance: selectedRegisterRow.clock_out_distance_m,
+                  },
+                ].map(({ label, at, check, distance }) => (
+                  <div key={label} className="min-w-0 rounded-lg border border-line bg-canvas px-3 py-2.5 sm:px-4">
+                    <dt className="font-medium text-soft">{label}</dt>
+                    <dd className="text-2xl font-bold tabular-nums text-ink">
+                      {formatTimeInZone(at, selectedRegisterRow.timezone)}
+                    </dd>
+                    {check && (
+                      <dd className="mt-1">
+                        <LocationCheckPill locationCheck={check} distanceM={distance} />
+                      </dd>
+                    )}
+                  </div>
+                ))}
+              </dl>
+            </section>
+
+            <section className="space-y-2">
+              <h3 className="font-display text-base font-semibold text-ink">Shift details</h3>
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-3 rounded-lg border border-line p-3 sm:grid-cols-4 sm:px-4">
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted">Work mode</dt>
+                  <dd className="mt-1"><WorkModePill mode={selectedRegisterRow.work_mode} /></dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted">Punctuality</dt>
+                  <dd className="mt-1"><PunctualityPill punctuality={selectedRegisterRow.punctuality} /></dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted">Workplace</dt>
+                  <dd className="mt-1 break-words font-medium text-ink">{selectedRegisterRow.workplace_name ?? 'None'}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted">Schedule</dt>
+                  <dd className="mt-1 break-words font-medium text-ink">
+                    {selectedRegisterRow.policy_verified === false
+                      ? 'Unknown / Unverified'
+                      : (selectedRegisterRow.schedule_name ?? 'None')}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+
+            {selectedRegisterRow.early_departure_review && (
+              <section className="space-y-2">
+                <h3 className="font-display text-base font-semibold text-ink">Early departure review</h3>
+                <div className="rounded-lg border border-line p-3 text-soft sm:px-4">
+                  <EarlyDepartureReview
+                    key={`${selectedRegisterRow.attendance_day_id}:${selectedRegisterRow.clock_out_at}`}
+                    row={selectedRegisterRow}
+                    onReviewCorrection={pendingClockOutCorrection
+                      ? () => setDecisionTarget({ kind: 'correction', row: pendingClockOutCorrection })
+                      : undefined}
+                  />
+                </div>
+              </section>
+            )}
+
+            <section className="space-y-2">
+              <h3 className="font-display text-base font-semibold text-ink">Review &amp; extra time</h3>
+              <div className="space-y-2 rounded-lg border border-line p-3 sm:px-4">
+                <dl className="flex flex-wrap gap-x-6 gap-y-2">
+                  <div>
+                    <dt className="text-xs font-medium text-muted">Attendance review</dt>
+                    <dd className="mt-1"><WorkflowStatusPill status={selectedRegisterRow.review_status} /></dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-medium text-muted">Extra time explanation</dt>
+                    <dd className="mt-1"><WorkflowStatusPill status={selectedRegisterRow.explanation_status} /></dd>
+                  </div>
+                  {selectedRegisterRow.extra_minutes > 0 && (
+                    <div>
+                      <dt className="text-xs font-medium text-muted">Time beyond shift</dt>
+                      <dd className="mt-1 font-semibold tabular-nums text-ink">+{formatMinutesDuration(selectedRegisterRow.extra_minutes)}</dd>
+                    </div>
+                  )}
+                </dl>
+                {Boolean(selectedRegisterRow.early_departure_minutes) && !selectedRegisterRow.early_departure_review && (
+                  <p className="font-medium text-amber">
+                    Clocked out {formatMinutesDuration(selectedRegisterRow.early_departure_minutes)} before the shift ended.
+                  </p>
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+      </Dialog>
 
       {/* Workflow Modals */}
       <WorkflowDecisionModal

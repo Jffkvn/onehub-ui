@@ -382,9 +382,19 @@ describe('AttendanceAdminPage Role Scope & Privacy Boundaries', () => {
     const detailsButtons = await screen.findAllByRole('button', { name: /Details/i })
     fireEvent.click(detailsButtons[0])
 
-    expect(await screen.findByText(/Location & Provenance/i)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Direct HR Correction/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Inspect Raw GPS/i })).not.toBeInTheDocument()
+    const details = await screen.findByRole('dialog', { name: 'Alice Field' })
+    const activity = within(details).getByRole('region', { name: 'Clock activity' })
+    expect(within(activity).getByText('Clock-in')).toBeInTheDocument()
+    expect(within(activity).getByText('08:02')).toBeInTheDocument()
+    expect(within(activity).getByText('Clock-out')).toBeInTheDocument()
+    expect(within(activity).getByText('17:15')).toBeInTheDocument()
+    expect(within(details).getByRole('heading', { name: 'Shift details' })).toBeInTheDocument()
+    expect(within(details).getByRole('heading', { name: 'Review & extra time' })).toBeInTheDocument()
+    expect(within(details).queryByRole('button', { name: /Direct HR Correction/i })).not.toBeInTheDocument()
+    expect(within(details).queryByRole('button', { name: /Inspect Raw GPS/i })).not.toBeInTheDocument()
+
+    fireEvent.click(within(details).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(detailsButtons[0]).toHaveFocus())
   })
 
   it('gives Project Manager team approvals without raw GPS queue or company setup tab', async () => {
