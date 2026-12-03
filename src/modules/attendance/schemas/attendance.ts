@@ -49,7 +49,10 @@ export const attendancePunchSchema = z.object({
   location_check: persistedLocationCheckSchema,
   accuracy_m: z.number().nullable().optional(),
   distance_m: z.number().nullable().optional(),
-  work_mode: workModeSchema,
+  work_mode: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? null : val),
+    workModeSchema.nullable().optional(),
+  ),
   coordinates: z
     .object({
       lat: z.number(),

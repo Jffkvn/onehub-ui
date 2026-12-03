@@ -570,4 +570,197 @@ describe('MyAttendancePage Component Lifecycle & Failure Recovery', () => {
     expect(provenancePills).toHaveLength(3)
     expect(screen.getAllByText('On Time').length).toBeGreaterThanOrEqual(1)
   })
+
+  it('shows a current open shift alongside a corrected punch with null or blank work_mode', async () => {
+    mockRpc.mockImplementation((fn: unknown) => {
+      if (fn === 'rpc_attendance_today_context') {
+        return Promise.resolve({
+          data: baseToday({
+            local_date: '2026-12-03',
+            day: {
+              id: 'day-open-today',
+              local_date: '2026-12-03',
+              expected_start_at: '2026-12-03T05:00:00Z',
+              expected_end_at: '2026-12-03T14:00:00Z',
+              is_workday: true,
+              is_holiday: false,
+              clock_in_at: '2026-12-03T05:08:17Z',
+              clock_out_at: null,
+              has_clock_in: true,
+              has_clock_out: false,
+              clock_in_location_check: 'onsite',
+              clock_out_location_check: null,
+              clock_in_distance_m: 13.5,
+              clock_out_distance_m: null,
+              clock_in_work_mode: 'office',
+              clock_out_work_mode: null,
+              still_working_until: null,
+              extra_minutes: 0,
+              record_state: 'open',
+              policy_verified: true,
+              review_status: 'none',
+              explanation_status: 'not_required',
+              version: 2,
+            },
+          }),
+          error: null,
+        })
+      }
+      if (fn === 'rpc_attendance_my_history') {
+        return Promise.resolve({
+          data: {
+            from_date: '2026-11-04',
+            to_date: '2026-12-03',
+            days: [
+              {
+                id: 'day-open-today',
+                local_date: '2026-12-03',
+                timezone: 'Africa/Kampala',
+                grace_minutes: 5,
+                expected_start_at: '2026-12-03T05:00:00Z',
+                expected_end_at: '2026-12-03T14:00:00Z',
+                is_workday: true,
+                is_holiday: false,
+                clock_in_at: '2026-12-03T05:08:17Z',
+                clock_out_at: null,
+                has_clock_in: true,
+                has_clock_out: false,
+                clock_in_location_check: 'onsite',
+                clock_out_location_check: null,
+                clock_in_distance_m: 13.5,
+                clock_out_distance_m: null,
+                clock_in_work_mode: 'office',
+                clock_out_work_mode: null,
+                still_working_until: null,
+                extra_minutes: 0,
+                record_state: 'open',
+                policy_verified: true,
+                review_status: 'none',
+                explanation_status: 'not_required',
+                punctuality: 'late',
+                punches: [
+                  {
+                    id: 'punch-open',
+                    punch_kind: 'clock_in',
+                    occurred_at: '2026-12-03T05:08:17Z',
+                    source: 'normal',
+                    location_status: 'captured',
+                    location_check: 'onsite',
+                    work_mode: 'office',
+                  },
+                ],
+                version: 2,
+              },
+              {
+                id: 'day-corrected-prev',
+                local_date: '2026-12-02',
+                timezone: 'Africa/Kampala',
+                grace_minutes: 5,
+                expected_start_at: '2026-12-02T05:00:00Z',
+                expected_end_at: '2026-12-02T14:00:00Z',
+                is_workday: true,
+                is_holiday: false,
+                clock_in_at: '2026-12-02T05:05:00Z',
+                clock_out_at: '2026-12-02T09:52:25Z',
+                has_clock_in: true,
+                has_clock_out: true,
+                clock_in_location_check: 'unavailable',
+                clock_out_location_check: 'onsite',
+                clock_in_distance_m: null,
+                clock_out_distance_m: 20.8,
+                clock_in_work_mode: 'office',
+                clock_out_work_mode: 'office',
+                still_working_until: null,
+                extra_minutes: 0,
+                record_state: 'complete',
+                policy_verified: true,
+                review_status: 'resolved',
+                explanation_status: 'not_required',
+                punctuality: 'on_time',
+                punches: [
+                  {
+                    id: 'punch-corr-null',
+                    punch_kind: 'clock_in',
+                    occurred_at: '2026-12-02T05:05:00Z',
+                    source: 'correction',
+                    location_status: 'unavailable',
+                    location_check: 'unavailable',
+                    work_mode: null,
+                  },
+                  {
+                    id: 'punch-corr-blank',
+                    punch_kind: 'clock_out',
+                    occurred_at: '2026-12-02T09:52:25Z',
+                    source: 'hr_entry',
+                    location_status: 'unavailable',
+                    location_check: 'unavailable',
+                    work_mode: '   ',
+                  },
+                ],
+                version: 4,
+              },
+            ],
+            corrections: [],
+            explanations: [],
+            arrangements: [],
+          },
+          error: null,
+        })
+      }
+      return Promise.resolve({ data: null, error: null })
+    })
+
+    renderMyAttendance()
+
+    expect(await screen.findByRole('tab', { name: 'Daily Log (2)' })).toBeInTheDocument()
+    expect(screen.getAllByText(/08:08/).length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('Working').length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('hides Daily Log (0) while loading, shows Retry on error, and displays Daily Log (0) only when empty succeeds', async () => {
+    let mode: 'pending' | 'error' | 'empty' = 'pending'
+    const pendingResolvers: Array<(value: { data: unknown; error: unknown }) => void> = []
+    let historyCalls = 0
+    mockRpc.mockImplementation((fn: unknown) => {
+      if (fn === 'rpc_attendance_today_context') {
+        return Promise.resolve({ data: baseToday(), error: null })
+      }
+      if (fn === 'rpc_attendance_my_history') {
+        historyCalls += 1
+        if (mode === 'pending') {
+          return new Promise((resolve) => {
+            pendingResolvers.push(resolve)
+          })
+        }
+        if (mode === 'error') {
+          return Promise.resolve({ data: null, error: { message: 'Network timeout while reading history' } })
+        }
+        return Promise.resolve({ data: emptyHistory(), error: null })
+      }
+      return Promise.resolve({ data: null, error: null })
+    })
+
+    renderMyAttendance()
+
+    expect(await screen.findByRole('tab', { name: 'Daily Log' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Daily Log (0)' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Loading daily attendance log')).toBeInTheDocument()
+
+    mode = 'error'
+    while (pendingResolvers.length > 0) {
+      pendingResolvers.shift()!({ data: null, error: { message: 'Network timeout while reading history' } })
+    }
+
+    expect(await screen.findByText('Unable to load attendance history')).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Daily Log (0)' })).not.toBeInTheDocument()
+
+    mode = 'empty'
+    const callsBeforeRetry = historyCalls
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: 'Daily Log (0)' })).toBeInTheDocument()
+    })
+    expect(historyCalls).toBe(callsBeforeRetry + 1)
+  })
 })

@@ -478,6 +478,21 @@ export function MyAttendancePage() {
   const today = todayQuery.data
   const day = today?.day
   const history = historyQuery.data
+  const historyReady = !historyQuery.isLoading && !historyQuery.isError && Boolean(history)
+  const historyErrorPanel = historyQuery.isError ? (
+    <div className="rounded-lg border border-line bg-surface p-6">
+      <EmptyState
+        tone="rose"
+        title="Unable to load attendance history"
+        description={extractErrorMessage(historyQuery.error)}
+        action={
+          <Button type="button" variant="outline" size="sm" onClick={() => void historyQuery.refetch()}>
+            Retry
+          </Button>
+        }
+      />
+    </div>
+  ) : null
   const canSubmitToday = Boolean(
     today &&
       today.enabled &&
@@ -727,8 +742,8 @@ export function MyAttendancePage() {
           tabs={[
             {
               value: 'history',
-              label: `Daily Log (${history?.days.length ?? 0})`,
-              content: (
+              label: historyReady && history ? `Daily Log (${history.days.length})` : 'Daily Log',
+              content: historyErrorPanel ?? (
                 <div className="space-y-4">
                   <div className="hidden md:block">
                     <DataTable
@@ -741,7 +756,12 @@ export function MyAttendancePage() {
                     />
                   </div>
                   <div className="space-y-3 md:hidden">
-                    {(history?.days ?? []).length === 0 ? (
+                    {historyQuery.isLoading ? (
+                      <div className="space-y-3" aria-label="Loading daily attendance log">
+                        <Skeleton shape="row" />
+                        <Skeleton shape="row" />
+                      </div>
+                    ) : (history?.days ?? []).length === 0 ? (
                       <div className="rounded-lg border border-line bg-surface p-6">
                         <EmptyState
                           title="No attendance days in this period"
@@ -831,8 +851,8 @@ export function MyAttendancePage() {
             },
             {
               value: 'corrections',
-              label: `Corrections (${history?.corrections.length ?? 0})`,
-              content: (
+              label: historyReady && history ? `Corrections (${history.corrections.length})` : 'Corrections',
+              content: historyErrorPanel ?? (
                 <div className="space-y-4">
                   <div className="hidden md:block">
                     <DataTable
@@ -845,45 +865,59 @@ export function MyAttendancePage() {
                     />
                   </div>
                   <div className="space-y-3 md:hidden">
-                    {(history?.corrections ?? []).map((row) => (
-                      <div
-                        key={row.id}
-                        className="rounded-lg border border-line bg-surface p-4 shadow-xs space-y-2"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <p className="font-display text-sm font-bold text-ink">
-                              {formatLocalDateLabel(row.local_date)}
-                            </p>
-                            <p className="text-xs text-muted capitalize">
-                              {row.request_kind.replace(/_/g, ' ')}
-                            </p>
-                          </div>
-                          <WorkflowStatusPill status={row.status} />
-                        </div>
-                        <p className="text-xs text-soft">{row.reason}</p>
-                        {row.review_note && (
-                          <p className="text-xs text-muted">Review: {row.review_note}</p>
-                        )}
-                        {row.status === 'pending' && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => void cancelCorrectionMutation.mutateAsync(row.id)}
-                          >
-                            Cancel Request
-                          </Button>
-                        )}
+                    {historyQuery.isLoading ? (
+                      <div className="space-y-3">
+                        <Skeleton shape="row" />
+                        <Skeleton shape="row" />
                       </div>
-                    ))}
+                    ) : (history?.corrections ?? []).length === 0 ? (
+                      <div className="rounded-lg border border-line bg-surface p-6">
+                        <EmptyState
+                          title="No correction requests"
+                          description="Use Request Correction to fix a missed or incorrect time."
+                        />
+                      </div>
+                    ) : (
+                      (history?.corrections ?? []).map((row) => (
+                        <div
+                          key={row.id}
+                          className="rounded-lg border border-line bg-surface p-4 shadow-xs space-y-2"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <p className="font-display text-sm font-bold text-ink">
+                                {formatLocalDateLabel(row.local_date)}
+                              </p>
+                              <p className="text-xs text-muted capitalize">
+                                {row.request_kind.replace(/_/g, ' ')}
+                              </p>
+                            </div>
+                            <WorkflowStatusPill status={row.status} />
+                          </div>
+                          <p className="text-xs text-soft">{row.reason}</p>
+                          {row.review_note && (
+                            <p className="text-xs text-muted">Review: {row.review_note}</p>
+                          )}
+                          {row.status === 'pending' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void cancelCorrectionMutation.mutateAsync(row.id)}
+                            >
+                              Cancel Request
+                            </Button>
+                          )}
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               ),
             },
             {
               value: 'arrangements',
-              label: `Field & Remote (${history?.arrangements.length ?? 0})`,
-              content: (
+              label: historyReady && history ? `Field & Remote (${history.arrangements.length})` : 'Field & Remote',
+              content: historyErrorPanel ?? (
                 <div className="space-y-4">
                   <div className="hidden md:block">
                     <DataTable
@@ -896,38 +930,52 @@ export function MyAttendancePage() {
                     />
                   </div>
                   <div className="space-y-3 md:hidden">
-                    {(history?.arrangements ?? []).map((row) => (
-                      <div
-                        key={row.id}
-                        className="rounded-lg border border-line bg-surface p-4 shadow-xs space-y-2"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <WorkModePill mode={row.mode} />
-                          <WorkflowStatusPill status={row.status} />
-                        </div>
-                        <p className="text-xs font-semibold text-ink">
-                          {row.start_date}
-                          {row.end_date ? ` → ${row.end_date}` : ' onwards'}
-                        </p>
-                        {row.duty_label && <p className="text-xs text-ink">{row.duty_label}</p>}
-                        <p className="text-xs text-soft">{row.reason}</p>
-                        {(row.status === 'pending' || row.status === 'approved') &&
-                          row.source === 'employee' && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              void cancelArrangementMutation.mutateAsync({
-                                arrangementId: row.id,
-                                expectedVersion: row.version,
-                              })
-                            }
-                          >
-                            Cancel Request
-                          </Button>
-                        )}
+                    {historyQuery.isLoading ? (
+                      <div className="space-y-3">
+                        <Skeleton shape="row" />
+                        <Skeleton shape="row" />
                       </div>
-                    ))}
+                    ) : (history?.arrangements ?? []).length === 0 ? (
+                      <div className="rounded-lg border border-line bg-surface p-6">
+                        <EmptyState
+                          title="No field or remote arrangements"
+                          description="Request a dated or recurring field/remote schedule when working offsite."
+                        />
+                      </div>
+                    ) : (
+                      (history?.arrangements ?? []).map((row) => (
+                        <div
+                          key={row.id}
+                          className="rounded-lg border border-line bg-surface p-4 shadow-xs space-y-2"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <WorkModePill mode={row.mode} />
+                            <WorkflowStatusPill status={row.status} />
+                          </div>
+                          <p className="text-xs font-semibold text-ink">
+                            {row.start_date}
+                            {row.end_date ? ` → ${row.end_date}` : ' onwards'}
+                          </p>
+                          {row.duty_label && <p className="text-xs text-ink">{row.duty_label}</p>}
+                          <p className="text-xs text-soft">{row.reason}</p>
+                          {(row.status === 'pending' || row.status === 'approved') &&
+                            row.source === 'employee' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                void cancelArrangementMutation.mutateAsync({
+                                  arrangementId: row.id,
+                                  expectedVersion: row.version,
+                                })
+                              }
+                            >
+                              Cancel Request
+                            </Button>
+                          )}
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               ),
