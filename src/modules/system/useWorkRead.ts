@@ -29,6 +29,10 @@ export function useWorkRead<T>(
       return data
     },
     retry: false,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
     refetchInterval: interval,
+    refetchIntervalInBackground: false,
   })
 }

@@ -9,6 +9,7 @@ const mockUseAuth = vi.fn()
 const mockUseServiceOverviewCounts = vi.fn()
 const mockUseServiceMonitorSnapshot = vi.fn()
 const mockUseServiceRequests = vi.fn()
+const mockUseServiceUrgentFlags = vi.fn()
 const mockUseMyAssignedRequests = vi.fn()
 const mockUseServiceActivityWindow = vi.fn()
 const mockReadMyRouterFloat = vi.fn()
@@ -17,6 +18,7 @@ const mockPayrollList = vi.fn()
 const mockReimbursementsList = vi.fn()
 const mockReadCashAdvances = vi.fn()
 const mockStockRequestsList = vi.fn()
+const mockFieldStockRead = vi.fn()
 const mockSupabaseFrom = vi.fn()
 const mockUseAttendanceSetupOverview = vi.fn()
 const mockReadAttendanceRegisterPage = vi.fn()
@@ -68,6 +70,18 @@ vi.mock('@/modules/warehouse/requests/requestApi', () => ({
   }),
 }))
 
+vi.mock('@/modules/warehouse/employee-equipment/fieldStockApi', () => ({
+  fieldStockApi: () => ({
+    read: (...args: unknown[]) => mockFieldStockRead(...args) as unknown,
+  }),
+}))
+
+vi.mock('@/modules/warehouse/employee-equipment/api', () => ({
+  employeeEquipmentApi: () => ({
+    list: vi.fn().mockResolvedValue({ linked: true, requests: [], issued: [], total: 0 }),
+  }),
+}))
+
 vi.mock('@/modules/notifications/api/notifications', () => ({
   isSafeNotificationPath: () => true,
   useMarkNotificationRead: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false }),
@@ -102,6 +116,7 @@ vi.mock('@/modules/field-services/api/services', async () => {
     useServiceOverviewCounts: (...args: unknown[]) => mockUseServiceOverviewCounts(...args) as unknown,
     useServiceMonitorSnapshot: (...args: unknown[]) => mockUseServiceMonitorSnapshot(...args) as unknown,
     useServiceRequests: (...args: unknown[]) => mockUseServiceRequests(...args) as unknown,
+    useServiceUrgentFlags: (...args: unknown[]) => mockUseServiceUrgentFlags(...args) as unknown,
     useServiceMotorbikes: () => ({ data: [] }),
     useMyAssignedRequests: (...args: unknown[]) => mockUseMyAssignedRequests(...args) as unknown,
     useServiceActivityWindow: (...args: unknown[]) => mockUseServiceActivityWindow(...args) as unknown,
@@ -141,6 +156,7 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
     mockReimbursementsList.mockResolvedValue({ linked: true, summary: null, items: [] })
     mockReadCashAdvances.mockResolvedValue([])
     mockStockRequestsList.mockResolvedValue([])
+    mockFieldStockRead.mockResolvedValue({ catalog: [], requests: [], router_allowance: 5 })
     mockUseAttendanceSetupOverview.mockReturnValue({
       data: { policy: { enabled: true } },
       isPending: false,
@@ -196,6 +212,20 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
     mockUseServiceMonitorSnapshot.mockReturnValue({ data: undefined, isError: false, refetch: vi.fn() })
     mockUseServiceRequests.mockReturnValue({
       data: { total_count: 0, limit: 10, offset: 0, rows: [] },
+      isPending: false,
+      isError: false,
+      refetch: vi.fn(),
+    })
+    mockUseServiceUrgentFlags.mockReturnValue({
+      data: {
+        total_count: 0,
+        open_urgent_flags_count: 0,
+        acknowledged_urgent_flags_count: 0,
+        failed_delivery_flags_count: 0,
+        limit: 6,
+        offset: 0,
+        rows: [],
+      },
       isPending: false,
       isError: false,
       refetch: vi.fn(),
@@ -368,8 +398,11 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
           assigned_count: 4,
           in_progress_count: 3,
           follow_up_required_count: 1,
-          work_completed_count: 2,
+          work_completed_count: 1,
           coordinator_reviewed_count: 3,
+          ready_to_report_count: 4,
+          incoming_today_count: 5,
+          closed_today_count: 2,
           reported_to_provider_count: 1,
           provider_confirmed_count: 6,
           cancelled_count: 0,
@@ -383,22 +416,27 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
 
     expect(screen.getByText(/^Good (morning|afternoon|evening), Demo$/)).toBeInTheDocument()
     expect(mockUseServiceMonitorSnapshot).toHaveBeenCalledWith(false)
-    expect(screen.getByRole('link', { name: /Drafts to Submit.*2/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /Incoming today.*5/i })).toHaveAttribute(
       'href',
-      '/services/intake?queue=draft',
+      '/services/intake?queue=incoming_today',
     )
-    expect(screen.getByRole('link', { name: /Ready to Report to Provider.*3/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /Ready to report.*4/i })).toHaveAttribute(
       'href',
       '/services/intake?queue=ready_to_report',
     )
-    expect(screen.getByRole('link', { name: /Awaiting Provider Confirmation.*1/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /Awaiting provider confirmation.*1/i })).toHaveAttribute(
       'href',
       '/services/intake?queue=reported_to_provider',
+    )
+    expect(screen.getByRole('link', { name: /Closed today.*2/i })).toHaveAttribute(
+      'href',
+      '/services/intake?queue=closed_today',
     )
 
     expect(screen.getByRole('link', { name: 'New Ticket' })).toHaveAttribute('href', '/services/intake/new')
     expect(screen.getByRole('link', { name: '2 awaiting assignment' })).toHaveAttribute('href', '/services/intake?queue=queued')
     expect(screen.getByRole('link', { name: '7 with the field team' })).toHaveAttribute('href', '/services/intake?queue=ongoing')
+    expect(screen.getByRole('link', { name: '2 drafts to submit' })).toHaveAttribute('href', '/services/intake?queue=draft')
     expect(screen.getByText('Yesterday · 25 Nov')).toBeInTheDocument()
   })
 
@@ -545,10 +583,11 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
       'href',
       '/services/monitor?bucket=overdue',
     )
-    expect(screen.getByRole('link', { name: /Awaiting Review.*3/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /Follow-Up Needed.*1/i })).toHaveAttribute(
       'href',
-      '/services/dispatch?status=work_completed',
+      '/services/dispatch?status=follow_up_required',
     )
+    expect(screen.queryByRole('link', { name: /Awaiting Review/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Ready to Report/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Awaiting Provider Confirmation/i })).not.toBeInTheDocument()
 
@@ -633,7 +672,7 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
       'href',
       '/services/my-jobs?section=active',
     )
-    expect(screen.getByRole('link', { name: /Awaiting Review.*2/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /With Service Desk.*2/i })).toHaveAttribute(
       'href',
       '/services/my-jobs?section=awaiting_review',
     )
@@ -873,5 +912,95 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
     expect(formatted.yesterday.visitsCompletedCount).toBe(2)
     expect(formatted.last7Days.label).toBe('20 Nov – 26 Nov')
     expect(formatted.last7Days.visitsCompletedCount).toBe(7)
+  })
+
+  it('includes technician field stock requests in Warehouse Manager Pending requests count and list ordered approvals first', async () => {
+    const techPendingId = 'f1000000-0000-4000-8000-000000000001'
+    const techApprovedId = 'f1000000-0000-4000-8000-000000000002'
+    const techDoneId = 'f1000000-0000-4000-8000-000000000003'
+    const projPendingId = 'p1000000-0000-4000-8000-000000000001'
+
+    mockUseAuth.mockReturnValue(
+      makeAuth(
+        'warehouse_manager',
+        ['inventory.read', 'inventory.issue', 'inventory.equipment.read', 'inventory.consumables.read', 'router_float.read'],
+        'Ruth Namono',
+      ),
+    )
+    mockStockRequestsList.mockResolvedValue([
+      {
+        id: projPendingId,
+        project_name: 'Ntinda Fiber Build',
+        requester_name: 'Project Lead',
+        requester_role: 'Coordinator',
+        status: 'pending_approval',
+        escalated_to_cfo: false,
+        total_estimated_value: 200000,
+        created_at: '2026-12-04T07:00:00Z',
+      },
+    ])
+    mockFieldStockRead.mockResolvedValue({
+      catalog: [],
+      router_allowance: 5,
+      requests: [
+        {
+          id: techApprovedId,
+          warehouse_id: 'w1',
+          warehouse_name: 'Kampala Central',
+          requester_name: 'Daniel Okello',
+          status: 'approved',
+          finance_value: null,
+          created_at: '2026-12-04T06:00:00Z',
+          approved_at: '2026-12-04T07:30:00Z',
+          handed_over_at: null,
+          lines: [{ id: 'l2', kind: 'router', item_key: 'Huawei HG8245H5', name: 'Huawei HG8245H5', quantity: 1, serials: ['SN-002'] }],
+        },
+        {
+          id: techPendingId,
+          warehouse_id: 'w1',
+          warehouse_name: 'Kampala Central',
+          requester_name: 'Daniel Okello',
+          status: 'requested',
+          finance_value: null,
+          created_at: '2026-12-04T08:00:00Z',
+          approved_at: null,
+          handed_over_at: null,
+          lines: [{ id: 'l1', kind: 'router', item_key: 'Huawei HG8245H5', name: 'Huawei HG8245H5', quantity: 2, serials: [] }],
+        },
+        {
+          id: techDoneId,
+          warehouse_id: 'w1',
+          warehouse_name: 'Kampala Central',
+          requester_name: 'Old Tech',
+          status: 'handed_over',
+          finance_value: null,
+          created_at: '2026-12-03T08:00:00Z',
+          approved_at: '2026-12-03T09:00:00Z',
+          handed_over_at: '2026-12-03T10:00:00Z',
+          lines: [{ id: 'l3', kind: 'tool', item_key: 'Crimper', name: 'Crimper', quantity: 1, serials: ['TL-1'] }],
+        },
+      ],
+    })
+    mockReadRouterFloatOverview.mockResolvedValue({
+      cap: 5,
+      technicians: [],
+      available_routers: [],
+      active_float: [],
+    })
+
+    renderDashboard()
+
+    expect(await screen.findByText(/Daniel Okello — 2 × Huawei HG8245H5/i)).toBeInTheDocument()
+    const pendingCard = screen.getByRole('link', { name: /Pending requests.*3/i })
+    expect(pendingCard).toHaveTextContent('3')
+
+    const queuePanel = screen.getByRole('heading', { name: 'Pending requests' }).closest('section')!
+    const links = Array.from(queuePanel.querySelectorAll('a[href*="/inventory/requests"]'))
+    expect(links.some((a) => a.getAttribute('href') === `/inventory/requests?request=${techPendingId}`)).toBe(true)
+    expect(links.some((a) => a.getAttribute('href') === `/inventory/requests?request=${techApprovedId}`)).toBe(true)
+    expect(queuePanel.textContent).not.toContain('Old Tech')
+    // Approval appears before Approved pickup inside Pending requests
+    const text = queuePanel.textContent ?? ''
+    expect(text.indexOf('2 × Huawei HG8245H5')).toBeLessThan(text.indexOf('1 × Huawei HG8245H5'))
   })
 })

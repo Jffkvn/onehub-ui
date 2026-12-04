@@ -4,28 +4,55 @@ import { getTodayIsoInZone } from '@/modules/attendance/lib/zonedTime'
 import { catalogPageSize, readConsumables } from '@/modules/warehouse/catalog/catalogApi'
 import { listActiveCustody, related } from '@/modules/warehouse/custody/api'
 import { employeeEquipmentApi } from '@/modules/warehouse/employee-equipment/api'
+import { fieldStockApi, type FieldStockRequest } from '@/modules/warehouse/employee-equipment/fieldStockApi'
 import { stockRequestsApi } from '@/modules/warehouse/requests/requestApi'
 import { readRouterFloatOverview } from '@/modules/warehouse/router-float/routerFloatApi'
 import { dayLabel, lateReturn, pendingEquipmentRequests, readPages, runningLow, workTimezone } from './workDashboardData'
 import { QueuePanel, WorkDashboard, type WorkQueue } from './WorkDashboardLayout'
 import { useWorkRead, type WorkAccess } from './useWorkRead'
 
+const fieldStockLabels: Record<FieldStockRequest['status'], string> = {
+  requested: 'Awaiting warehouse approval',
+  finance_review: 'Awaiting finance approval',
+  finance_cleared: 'Finance approved · Awaiting warehouse',
+  approved: 'Approved · Ready for pickup',
+  handed_over: 'Handed over',
+  declined: 'Declined',
+  cancelled: 'Cancelled',
+}
+
+function fieldStockPendingTier(status: FieldStockRequest['status']) {
+  return status === 'approved' ? 1 : 0
+}
+
 export function WarehouseWorkDashboard({ scope, canOpen, hasPermission }: WorkAccess) {
   const today = getTodayIsoInZone(workTimezone)
   const canRequests = canOpen('requests')
+  const canFieldStock = hasPermission('inventory.issue') || hasPermission('inventory.approve')
   const canEquipment = canOpen('employee-equipment')
   const canReturns = canOpen('returns')
   const canStock = canOpen('consumables')
   const canFloat = canOpen('router-float')
-  const requests = useWorkRead(scope, ['warehouse-requests'], canRequests || canEquipment, async (signal, check) => {
+  const requests = useWorkRead(scope, ['warehouse-requests'], canRequests || canFieldStock || canEquipment, async (signal, check) => {
     const stock = canRequests ? stockRequestsApi(scope).list() : []
+    const fieldStock = canFieldStock
+      ? fieldStockApi(scope).read(true, signal).then((res) => res.requests)
+      : []
     const employee = canEquipment ? readPages(async (offset) => {
       check()
       const page = await employeeEquipmentApi(scope).list(true, offset, signal)
       return { rows: page.requests, total: page.total }
     }, signal) : []
-    const [stockRows, employeeRows] = await Promise.all([stock, employee])
-    return { stock: stockRows, employee: pendingEquipmentRequests(employeeRows) }
+    const [stockRows, fieldStockRows, employeeRows] = await Promise.all([stock, fieldStock, employee])
+    return {
+      stock: stockRows,
+      fieldStock: fieldStockRows
+        .filter((row) => ['requested', 'finance_review', 'finance_cleared', 'approved'].includes(row.status))
+        .sort((a, b) =>
+          fieldStockPendingTier(a.status) - fieldStockPendingTier(b.status) ||
+          b.created_at.localeCompare(a.created_at)),
+      employee: pendingEquipmentRequests(employeeRows),
+    }
   })
   const returns = useWorkRead(scope, ['warehouse-returns'], canReturns, (signal) => listActiveCustody(scope, signal))
   const stock = useWorkRead(scope, ['warehouse-low-stock'], canStock, (signal) => readPages(async (offset) => {
@@ -35,27 +62,63 @@ export function WarehouseWorkDashboard({ scope, canOpen, hasPermission }: WorkAc
   const routers = useWorkRead(scope, ['warehouse-pickups'], canFloat, (signal) => readRouterFloatOverview(scope, signal))
   const queues: WorkQueue[] = []
 
-  if (canRequests || canEquipment) queues.push({
-    key: 'pending-requests', title: 'Pending requests', context: 'Review or prepare for issue', load: requests,
-    accent: { icon: ClipboardList, tone: 'blue' },
-    rows: [
-      ...(requests.data?.stock ?? []).filter((row) => row.status === 'pending_approval' || row.status === 'approved')
-        .map((row) => ({
-          id: row.id, title: row.project_name,
-          detail: [row.requester_name, row.status === 'approved' ? 'Approved' : row.escalated_to_cfo ? 'Awaiting CFO approval' : 'Awaiting approval'].filter(Boolean).join(' · '),
-          href: '/inventory/requests/' + row.id,
-          action: row.status === 'approved' && hasPermission('inventory.issue') ? 'Issue'
-            : row.status === 'pending_approval' && (hasPermission('inventory.approve') ||
-              (hasPermission('inventory.issue') && !row.escalated_to_cfo)) ? 'Review approval' : 'View',
+  if (canRequests || canFieldStock || canEquipment) {
+    const stockPendingApprovals = (requests.data?.stock ?? [])
+      .filter((row) => row.status === 'pending_approval')
+      .map((row) => ({
+        id: row.id, title: row.project_name,
+        detail: [row.requester_name, row.escalated_to_cfo ? 'Awaiting CFO approval' : 'Awaiting approval'].filter(Boolean).join(' · '),
+        href: '/inventory/requests/' + row.id,
+        action: hasPermission('inventory.approve') || (hasPermission('inventory.issue') && !row.escalated_to_cfo)
+          ? 'Review approval' : 'View',
+      }))
+    const stockApprovedPickups = (requests.data?.stock ?? [])
+      .filter((row) => row.status === 'approved')
+      .map((row) => ({
+        id: row.id, title: row.project_name,
+        detail: [row.requester_name, 'Approved'].filter(Boolean).join(' · '),
+        href: '/inventory/requests/' + row.id,
+        action: hasPermission('inventory.issue') ? 'Issue' : 'View',
+      }))
+    const fieldApprovals = (requests.data?.fieldStock ?? [])
+      .filter((row) => row.status !== 'approved')
+      .map((row) => ({
+        id: row.id,
+        title: [row.requester_name || 'Technician', row.lines.map((line) => `${line.quantity} × ${line.name}`).join(', ')].filter(Boolean).join(' — '),
+        detail: [row.warehouse_name, fieldStockLabels[row.status]].join(' · '),
+        href: '/inventory/requests?request=' + row.id,
+        action: row.status === 'finance_review'
+          ? (hasPermission('inventory.approve') ? 'Finance review' : 'View')
+          : (hasPermission('inventory.issue') ? 'Approve' : 'View'),
+      }))
+    const fieldPickups = (requests.data?.fieldStock ?? [])
+      .filter((row) => row.status === 'approved')
+      .map((row) => ({
+        id: row.id,
+        title: [row.requester_name || 'Technician', row.lines.map((line) => `${line.quantity} × ${line.name}`).join(', ')].filter(Boolean).join(' — '),
+        detail: [row.warehouse_name, fieldStockLabels[row.status]].join(' · '),
+        href: '/inventory/requests?request=' + row.id,
+        action: hasPermission('inventory.issue') ? 'Hand over' : 'View',
+      }))
+
+    queues.push({
+      key: 'pending-requests', title: 'Pending requests', context: 'Review or prepare for issue', load: requests,
+      accent: { icon: ClipboardList, tone: 'blue' },
+      href: '/inventory/requests',
+      rows: [
+        ...fieldApprovals,
+        ...stockPendingApprovals,
+        ...(requests.data?.employee ?? []).map((row) => ({
+          id: row.id, title: row.description,
+          detail: [row.employee_name, row.status === 'needs_information' ? 'Waiting on employee' : 'Employee equipment'].filter(Boolean).join(' · '),
+          href: '/inventory/employee-requests?request=' + row.id, action: row.status === 'needs_information' ? 'View' : 'Review',
         })),
-      ...(requests.data?.employee ?? []).map((row) => ({
-        id: row.id, title: row.description,
-        detail: [row.employee_name, row.status === 'needs_information' ? 'Waiting on employee' : 'Employee equipment'].filter(Boolean).join(' · '),
-        href: '/inventory/employee-requests?request=' + row.id, action: row.status === 'needs_information' ? 'View' : 'Review',
-      })),
-    ],
-    empty: 'No stock or equipment requests are waiting.',
-  })
+        ...fieldPickups,
+        ...stockApprovedPickups,
+      ],
+      empty: 'No stock or equipment requests are waiting.',
+    })
+  }
   if (canReturns) queues.push({
     key: 'returns-due', title: 'Returns due', context: 'Due today or overdue', priority: 'warning', load: returns,
     accent: { icon: RotateCcw, tone: 'amber' },

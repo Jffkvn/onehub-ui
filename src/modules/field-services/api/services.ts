@@ -50,6 +50,7 @@ import {
   type ServiceRequestType,
   type ServiceRequestsListResponse,
   type ServiceUrgentReasonCode,
+  type ServiceUrgentRoutingTarget,
 } from '../schemas/services'
 import { motorbikeListSchema, motorbikeRecipientsSchema, type Motorbike, type MotorbikeDetails } from '../schemas/motorbikes'
 import {
@@ -411,11 +412,15 @@ export function useDispatchCandidates(enabled = true) {
   })
 }
 
-export function useServiceOverviewCounts(enabled = true, refreshMs?: number) {
+export function useServiceOverviewCounts(enabled = true, refreshMs = 30_000) {
   const { identityKey, authEpoch, isAuthReady, latestRef } = useIdentityScope()
   return useQuery<ServiceOverviewCounts>({
     queryKey: ['field-services', 'overview-counts', identityKey ?? 'anonymous', authEpoch],
     refetchInterval: refreshMs,
+    refetchIntervalInBackground: false,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
     enabled: enabled && isAuthReady && Boolean(identityKey),
     retry: (failureCount, error) =>
       classifyServiceRpcError(error) === 'uncertain' && failureCount < 1,
@@ -443,6 +448,7 @@ export interface ServiceRequestsFilter {
   statuses?: readonly ServiceRequestStatus[] | null
   urgentOnly?: boolean
   overdueOnly?: boolean
+  dateScope?: 'incoming_today' | 'closed_today' | null
   search?: string | null
   limit?: number
   offset?: number
@@ -455,6 +461,7 @@ function normalizeRequestFilters(filters: ServiceRequestsFilter) {
     statuses: filters.statuses?.length ? [...filters.statuses] : null,
     urgentOnly: Boolean(filters.urgentOnly),
     overdueOnly: Boolean(filters.overdueOnly),
+    dateScope: filters.dateScope ?? null,
     search: filters.search?.trim() || null,
     limit: filters.limit ?? 50,
     offset: filters.offset ?? 0,
@@ -462,7 +469,8 @@ function normalizeRequestFilters(filters: ServiceRequestsFilter) {
 }
 
 export function readServiceRequestPage(filters: ServiceRequestsFilter) {
-  const { requestType, status, statuses, urgentOnly, overdueOnly, search, limit, offset } = normalizeRequestFilters(filters)
+  const { requestType, status, statuses, urgentOnly, overdueOnly, dateScope, search, limit, offset } =
+    normalizeRequestFilters(filters)
   return callServiceReadRpc(
     'rpc_service_list_requests',
     {
@@ -474,12 +482,13 @@ export function readServiceRequestPage(filters: ServiceRequestsFilter) {
       p_urgent_only: urgentOnly,
       p_statuses: statuses,
       p_overdue_only: overdueOnly,
+      ...(dateScope ? { p_date_scope: dateScope } : {}),
     },
     serviceRequestsListResponseSchema,
   )
 }
 
-export function useServiceRequests(filters: ServiceRequestsFilter = {}, enabled = true, refreshMs?: number) {
+export function useServiceRequests(filters: ServiceRequestsFilter = {}, enabled = true, refreshMs = 30_000) {
   const { identityKey, authEpoch, isAuthReady, latestRef } = useIdentityScope()
 
   return useQuery<ServiceRequestsListResponse>({
@@ -491,6 +500,10 @@ export function useServiceRequests(filters: ServiceRequestsFilter = {}, enabled 
       authEpoch,
     ],
     refetchInterval: refreshMs,
+    refetchIntervalInBackground: false,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
     enabled: enabled && isAuthReady && Boolean(identityKey),
     retry: (failureCount, error) =>
       classifyServiceRpcError(error) === 'uncertain' && failureCount < 1,
@@ -530,6 +543,11 @@ export function useMyAssignedRequests(
       authEpoch,
     ],
     enabled: enabled && isAuthReady && Boolean(identityKey),
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+    refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
     retry: (failureCount, error) =>
       classifyServiceRpcError(error) === 'uncertain' && failureCount < 1,
     queryFn: async ({ signal }) => {
@@ -554,7 +572,10 @@ export function useServiceRequestDetail(id: string | undefined, enabled = true) 
   const { identityKey, authEpoch, isAuthReady, latestRef } = useIdentityScope()
   return useQuery<ServiceRequestDetail>({
     queryKey: ['field-services', 'detail', id ?? '', identityKey ?? 'anonymous', authEpoch],
+    staleTime: 0,
     refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+    refetchIntervalInBackground: false,
     refetchInterval: (query) => {
       const ticket = query.state.data
       return ticket && !['draft', 'provider_confirmed', 'cancelled'].includes(ticket.status) ? 20_000 : false
@@ -613,6 +634,14 @@ async function runServiceIdempotentOperation({
   })
 }
 
+async function invalidateServiceUiCaches(queryClient: ReturnType<typeof useQueryClient>) {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['field-services'] }),
+    queryClient.invalidateQueries({ queryKey: ['work-dashboard'] }),
+    queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+  ])
+}
+
 function useIntentServiceMutation<TInput>(
   buildSpec: (input: TInput) => {
     intentKey: string
@@ -641,7 +670,7 @@ function useIntentServiceMutation<TInput>(
     },
     onSuccess: async () => {
       if (identityScope.latestRef.current.isAuthReady && identityScope.latestRef.current.identityKey) {
-        await queryClient.invalidateQueries({ queryKey: ['field-services'] })
+        await invalidateServiceUiCaches(queryClient)
       }
     },
   })
@@ -1072,7 +1101,7 @@ export function useSaveServiceVisit() {
       }),
     onSuccess: async () => {
       if (identityScope.latestRef.current.isAuthReady && identityScope.latestRef.current.identityKey) {
-        await queryClient.invalidateQueries({ queryKey: ['field-services'] })
+        await invalidateServiceUiCaches(queryClient)
       }
     },
   })
@@ -1117,7 +1146,7 @@ export function useCompleteServiceVisit() {
       }),
     onSuccess: async () => {
       if (identityScope.latestRef.current.isAuthReady && identityScope.latestRef.current.identityKey) {
-        await queryClient.invalidateQueries({ queryKey: ['field-services'] })
+        await invalidateServiceUiCaches(queryClient)
       }
     },
   })
@@ -1156,7 +1185,7 @@ export function useLogAssistantVisitContribution() {
       }),
     onSuccess: async () => {
       if (identityScope.latestRef.current.isAuthReady && identityScope.latestRef.current.identityKey) {
-        await queryClient.invalidateQueries({ queryKey: ['field-services'] })
+        await invalidateServiceUiCaches(queryClient)
       }
     },
   })
@@ -1223,6 +1252,7 @@ export function useRaiseUrgentFlag() {
     visitId?: string | null
     reasonCode: ServiceUrgentReasonCode
     summary: string
+    routingTarget?: ServiceUrgentRoutingTarget | null
   }>((input) => ({
     intentKey: `service:urgent:raise:${input.serviceRequestId}:${input.visitId ?? 'req'}`,
     operationType: 'service_raise_urgent_flag',
@@ -1232,6 +1262,7 @@ export function useRaiseUrgentFlag() {
       p_visit_id: input.visitId ?? null,
       p_reason_code: input.reasonCode,
       p_summary: input.summary,
+      ...(input.routingTarget ? { p_routing_target: input.routingTarget } : {}),
     },
   }))
 }
@@ -1354,11 +1385,13 @@ export type UrgentFlagQueueStatusFilter =
 
 export function useServiceUrgentFlags({
   status = 'unresolved',
+  routingTarget = null,
   limit = 25,
   offset = 0,
   enabled = true,
 }: {
   status?: UrgentFlagQueueStatusFilter
+  routingTarget?: ServiceUrgentRoutingTarget | null
   limit?: number
   offset?: number
   enabled?: boolean
@@ -1368,14 +1401,16 @@ export function useServiceUrgentFlags({
     queryKey: [
       'field-services',
       'urgent-flags',
-      { status, limit, offset },
+      { status, routingTarget, limit, offset },
       identityKey ?? 'anonymous',
       authEpoch,
     ],
     enabled: enabled && isAuthReady && Boolean(identityKey),
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
-    staleTime: 10_000,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
     retry: (failureCount, error) =>
       classifyServiceRpcError(error) === 'uncertain' && failureCount < 1,
     queryFn: async ({ signal }) => {
@@ -1384,7 +1419,12 @@ export function useServiceUrgentFlags({
       }
       const res = await callServiceReadRpc(
         'rpc_service_list_urgent_flags',
-        { p_status: status, p_limit: limit, p_offset: offset },
+        {
+          p_status: status,
+          p_limit: limit,
+          p_offset: offset,
+          ...(routingTarget ? { p_routing_target: routingTarget } : {}),
+        },
         coordinatorUrgentFlagsListResponseSchema,
       )
       const latest = latestRef.current
@@ -1417,7 +1457,7 @@ export function useRetryUrgentNotification() {
       return res
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['field-services'] })
+      await invalidateServiceUiCaches(queryClient)
     },
   })
 }
@@ -1451,7 +1491,7 @@ export function useReissueUrgentNotification() {
       return res
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['field-services'] })
+      await invalidateServiceUiCaches(queryClient)
     },
   })
 }
@@ -1512,6 +1552,11 @@ export function useServiceActivityWindow(enabled = true) {
   return useQuery<ServiceActivitySummary>({
     queryKey: ['field-services', 'activity-summary', identityKey ?? 'anonymous', authEpoch],
     enabled: enabled && isAuthReady && Boolean(identityKey),
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
     retry: (failureCount, error) =>
       classifyServiceRpcError(error) === 'uncertain' && failureCount < 1,
     queryFn: async ({ signal }) => {

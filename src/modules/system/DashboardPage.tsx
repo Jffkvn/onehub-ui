@@ -266,6 +266,7 @@ export default function DashboardPage() {
           live={live}
           canIntake={hasPermission('service_requests.intake')}
           canReadService={canReadService}
+          canReadAlerts={hasPermission('service_alerts.read')}
         />
       ) : isServiceTechnicianView ? (
         <ServiceTechnicianDashboard

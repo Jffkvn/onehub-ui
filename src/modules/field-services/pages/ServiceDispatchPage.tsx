@@ -60,6 +60,7 @@ export function ServiceDispatchPage() {
 
   const urgentFlagsQuery = useServiceUrgentFlags({
     status: urgentTab,
+    routingTarget: 'dispatch',
     limit: URGENT_QUEUE_PAGE_SIZE,
     offset: 0,
     enabled: canReadAlerts,
@@ -368,12 +369,15 @@ export function ServiceDispatchPage() {
           <Button
             type="button"
             size="sm"
-            variant={statusFilter === 'work_completed' ? 'primary' : 'outline'}
+            variant={statusFilter === 'coordinator_reviewed' ? 'primary' : 'outline'}
             onClick={() =>
-              updateParam('status', statusFilter === 'work_completed' ? null : 'work_completed')
+              updateParam(
+                'status',
+                statusFilter === 'coordinator_reviewed' ? null : 'coordinator_reviewed',
+              )
             }
           >
-            Needs Review
+            Ready to Report
           </Button>
           <Button
             type="button"

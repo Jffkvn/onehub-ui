@@ -55,9 +55,26 @@ export const SERVICE_URGENT_REASON_CODES = [
   'fiber_backbone_fault',
   'customer_escalation',
   'material_shortage',
+  'provider_provisioning',
+  'provider_reference_issue',
   'other',
 ] as const
 export type ServiceUrgentReasonCode = (typeof SERVICE_URGENT_REASON_CODES)[number]
+
+export const SERVICE_URGENT_ROUTING_TARGETS = ['dispatch', 'service_desk', 'both'] as const
+export type ServiceUrgentRoutingTarget = (typeof SERVICE_URGENT_ROUTING_TARGETS)[number]
+
+export const SERVICE_URGENT_ROUTING_LABELS: Record<ServiceUrgentRoutingTarget, string> = {
+  dispatch: 'Dispatch',
+  service_desk: 'Service Desk',
+  both: 'Dispatch & Service Desk',
+}
+
+export function defaultUrgentRoutingTarget(reasonCode: ServiceUrgentReasonCode): ServiceUrgentRoutingTarget {
+  return reasonCode === 'provider_provisioning' || reasonCode === 'provider_reference_issue'
+    ? 'service_desk'
+    : 'dispatch'
+}
 
 export const SERVICE_URGENT_STATUSES = ['open', 'acknowledged', 'resolved'] as const
 export type ServiceUrgentStatus = (typeof SERVICE_URGENT_STATUSES)[number]
@@ -115,8 +132,8 @@ export const SERVICE_STATUS_LABELS: Record<ServiceRequestStatus, string> = {
   assigned: 'Assigned',
   in_progress: 'In Progress',
   follow_up_required: 'Follow-Up Required',
-  work_completed: 'Work Completed',
-  coordinator_reviewed: 'Coordinator Reviewed',
+  work_completed: 'Ready to Report',
+  coordinator_reviewed: 'Ready to Report',
   reported_to_provider: 'Reported to Provider',
   provider_confirmed: 'Provider Confirmed',
   cancelled: 'Cancelled',
@@ -128,6 +145,8 @@ export const SERVICE_URGENT_REASON_LABELS: Record<ServiceUrgentReasonCode, strin
   fiber_backbone_fault: 'Fibre Backbone Fault',
   customer_escalation: 'Customer Escalation',
   material_shortage: 'Material / Hardware Shortage',
+  provider_provisioning: 'Provider Provisioning / Activation Issue',
+  provider_reference_issue: 'Provider Reference / Portal Issue',
   other: 'Other Operational Block',
 }
 
@@ -302,11 +321,15 @@ export const serviceOverviewCountsSchema = z.object({
     follow_up_required_count: z.number().int().nonnegative(),
     work_completed_count: z.number().int().nonnegative(),
     coordinator_reviewed_count: z.number().int().nonnegative(),
+    ready_to_report_count: z.number().int().nonnegative().optional(),
     reported_to_provider_count: z.number().int().nonnegative(),
     provider_confirmed_count: z.number().int().nonnegative(),
+    incoming_today_count: z.number().int().nonnegative().optional(),
+    closed_today_count: z.number().int().nonnegative().optional(),
     cancelled_count: z.number().int().nonnegative(),
     open_urgent_tickets: z.number().int().nonnegative(),
     open_urgent_flags: z.number().int().nonnegative(),
+    service_desk_urgent_count: z.number().int().nonnegative().optional(),
   }),
 })
 export type ServiceOverviewCounts = z.infer<typeof serviceOverviewCountsSchema>
@@ -340,6 +363,7 @@ export const serviceVisitSchema = z.object({
   completed_by: z.string().uuid().nullable().optional(),
   visit_status: z.enum(['in_progress', 'work_completed', 'follow_up_required', 'superseded']),
   checklist: z.record(z.string(), z.unknown()).default({}),
+  customer_confirmed_working: z.boolean().optional(),
   work_notes: z.string().nullable(),
   photo_paths: z.array(z.string()).default([]),
   outcome: z.enum(['completed', 'follow_up_required']).nullable(),
@@ -391,6 +415,7 @@ export const serviceUrgentFlagSchema = z.object({
   id: z.string().uuid(),
   visit_id: z.string().uuid().nullable(),
   reason_code: z.enum(SERVICE_URGENT_REASON_CODES),
+  routing_target: z.enum(SERVICE_URGENT_ROUTING_TARGETS).optional(),
   summary: z.string(),
   status: z.enum(SERVICE_URGENT_STATUSES),
   reported_by: z.string().uuid(),

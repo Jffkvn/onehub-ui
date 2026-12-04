@@ -1,5 +1,6 @@
 import { TicketProviderReference, TicketStatus, serviceActivity } from '../components/TicketStatus'
 import { useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -7,7 +8,6 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
-  FileCheck2,
   MapPin,
   Phone,
   Play,
@@ -30,6 +30,7 @@ import {
   SERVICE_REQUEST_STATUSES,
   SERVICE_SOURCE_LABELS,
   SERVICE_URGENT_REASON_LABELS,
+  SERVICE_URGENT_ROUTING_LABELS,
   type ServiceChecklistItem,
   type ServiceRequestDetail,
   type ServiceUrgentFlag,
@@ -43,8 +44,6 @@ import {
 import {
   SERVICE_EVIDENCE_ALLOWED_MIMES,
   getEffectiveServiceAccess,
-  hasParticipatedInRequest,
-  useAcceptServiceRequest,
   useCompleteServiceVisit,
   useDispatchCandidates,
   useLogAssistantVisitContribution,
@@ -66,7 +65,6 @@ import {
 import {
   AddAssistantDialog,
   CancelRequestDialog,
-  CoordinatorReviewDialog,
   DispatchCrewDialog,
   ProviderHandoffDialog,
   ServiceEvidenceThumbnail,
@@ -213,7 +211,10 @@ function LeadOpenVisitPanel({
   const completeVisit = useCompleteServiceVisit()
 
   const serverSnapshot = buildLeadDraftBaseline(
-    normalizeBooleanChecklist(visit.checklist),
+    {
+      ...normalizeBooleanChecklist(visit.checklist),
+      ...(visit.customer_confirmed_working ? { customer_service_confirmed: true } : {}),
+    },
     visit.work_notes ?? '',
     visit.follow_up_reason ?? '',
     visit.photo_paths ?? [],
@@ -261,7 +262,10 @@ function LeadOpenVisitPanel({
     }
   }, [serverSnapshot.signature, isDirty])
 
-  const checkedCount = Object.values(checklist).filter(Boolean).length
+  const checkedWorkCount = Object.entries(checklist).filter(
+    ([key, checked]) => key !== 'customer_service_confirmed' && Boolean(checked),
+  ).length
+  const customerConfirmed = Boolean(checklist.customer_service_confirmed)
 
   const handleFileChange = (files: FileList | null) => {
     if (!files || files.length === 0) return
@@ -307,7 +311,7 @@ function LeadOpenVisitPanel({
   const handleComplete = async (outcome: 'completed' | 'follow_up_required') => {
     setPanelError(null)
     if (outcome === 'completed') {
-      if (checkedCount < 1) {
+      if (checkedWorkCount < 1) {
         setPanelError('Tick at least one verified checklist item before marking Completed.')
         return
       }
@@ -315,6 +319,10 @@ function LeadOpenVisitPanel({
         setPanelError(
           'Enter meaningful work notes (at least 5 characters). Tick-boxes alone cannot declare work successful.',
         )
+        return
+      }
+      if (!customerConfirmed) {
+        setPanelError('Confirm with the customer that service is working before completing the job.')
         return
       }
     } else if (followUpReason.trim().length < 5) {
@@ -339,7 +347,7 @@ function LeadOpenVisitPanel({
         env.replayed
           ? 'Visit completion already confirmed'
           : outcome === 'completed'
-            ? 'Work completed and sent for coordinator review'
+            ? 'Work completed and sent to Service Desk for provider reporting'
             : 'Follow-up required recorded',
         { tone: 'success' },
       )
@@ -407,6 +415,20 @@ function LeadOpenVisitPanel({
           </div>
         </div>
       )}
+
+      <div className="rounded-md border border-emerald/40 bg-emerald-tint/20 p-3">
+        <Checkbox
+          checked={customerConfirmed}
+          disabled={busy}
+          onCheckedChange={(checked) =>
+            setChecklist((prev) => ({ ...prev, customer_service_confirmed: Boolean(checked) }))
+          }
+          label="Customer confirmed service is working"
+        />
+        <p className="mt-1 pl-6 text-xs text-soft">
+          Required for Completed work. Completed visits go straight to Service Desk for provider reporting.
+        </p>
+      </div>
 
       <FormGroup
         label="Field Work Notes & Readings (Required for Completion)"
@@ -756,13 +778,13 @@ export function ServiceRequestDetailPage() {
   const { id } = useParams<{ id: string }>()
   const [searchParams] = useSearchParams()
   const { toast } = useToast()
+  const queryClient = useQueryClient()
   const auth = useAuth()
-  const { actorId, hasPermission } = getEffectiveServiceAccess(auth)
+  const { actorId, roleKeys, hasPermission } = getEffectiveServiceAccess(auth)
 
   const canReadAll = hasPermission('service_requests.read')
   const canIntake = hasPermission('service_requests.intake')
   const canDispatch = hasPermission('service_requests.dispatch')
-  const canReview = hasPermission('service_requests.review')
   const canReport = hasPermission('service_requests.report_provider')
   const canWork = hasPermission('service_visits.work_assigned')
   const canReadEvidence = hasPermission('service_evidence.read')
@@ -774,15 +796,13 @@ export function ServiceRequestDetailPage() {
   const candidatesQuery = useDispatchCandidates(canDispatch)
 
   const submitMutation = useSubmitServiceRequest()
-  const acceptMutation = useAcceptServiceRequest()
   const startVisitMutation = useStartServiceVisit()
 
   const [dispatchOpen, setDispatchOpen] = useState(false)
   const [addAssistantOpen, setAddAssistantOpen] = useState(false)
-  const [reviewOpen, setReviewOpen] = useState(false)
-  const [reviewDecision, setReviewDecision] = useState<'approve' | 'request_rework'>('approve')
   const [handoffMode, setHandoffMode] = useState<'report' | 'confirm' | null>(null)
   const [cancelOpen, setCancelOpen] = useState(false)
+  const [refreshState, setRefreshState] = useState<'idle' | 'refreshing' | 'updated' | 'error'>('idle')
   const [urgentModal, setUrgentModal] = useState<{
     mode: 'raise' | 'ack' | 'resolve'
     flag?: ServiceUrgentFlag
@@ -797,6 +817,31 @@ export function ServiceRequestDetailPage() {
     targetEl?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
   }, [highlightedUrgentId, detailQuery.data])
 
+  useEffect(() => {
+    if (refreshState !== 'updated') return
+    const timer = window.setTimeout(() => setRefreshState('idle'), 3000)
+    return () => window.clearTimeout(timer)
+  }, [refreshState])
+
+  const handleRefresh = async () => {
+    setRefreshState('refreshing')
+    try {
+      const result = await detailQuery.refetch({ throwOnError: true })
+      if (result && typeof result === 'object' && 'isError' in result && result.isError) {
+        setRefreshState('error')
+        return
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['field-services'] }),
+        queryClient.invalidateQueries({ queryKey: ['work-dashboard'] }),
+        queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+      ])
+      setRefreshState('updated')
+    } catch {
+      setRefreshState('error')
+    }
+  }
+
   if (detailQuery.isLoading) {
     return (
       <div className="space-y-6">
@@ -807,7 +852,7 @@ export function ServiceRequestDetailPage() {
     )
   }
 
-  if (detailQuery.isError || !detailQuery.data) {
+  if (!detailQuery.data) {
     return (
       <div className="space-y-4">
         <Link to={backTarget.path}>
@@ -818,6 +863,13 @@ export function ServiceRequestDetailPage() {
         <EmptyState
           title="Service request unavailable"
           description={detailQuery.error?.message ?? 'You may not have access to this ticket.'}
+          action={
+            detailQuery.isError ? (
+              <Button type="button" variant="outline" size="sm" onClick={() => void handleRefresh()}>
+                Retry
+              </Button>
+            ) : undefined
+          }
         />
       </div>
     )
@@ -836,7 +888,23 @@ export function ServiceRequestDetailPage() {
       (v) => v.visit_status === 'in_progress' && v.assignment_id === detail.active_assignment_id,
     ) ?? null
 
-  const participatedSelfReviewBlocked = hasParticipatedInRequest(detail, actorId)
+  const isSuperAdmin = roleKeys.includes('super_admin')
+  const isDeskOwner = roleKeys.includes('service_desk') || ((canIntake || canReport) && !canDispatch)
+  const isDispatchOwner =
+    canDispatch ||
+    roleKeys.includes('service_coordinator') ||
+    roleKeys.includes('service_dispatch_backup') ||
+    roleKeys.includes('coordinator') ||
+    (!isDeskOwner && (canAckUrgent || canResolveUrgent))
+
+  const canManageFlag = (flag: ServiceUrgentFlag) => {
+    const routingTarget = flag.routing_target ?? 'dispatch'
+    if (isSuperAdmin) return true
+    if (routingTarget === 'dispatch') return isDispatchOwner
+    if (routingTarget === 'service_desk') return isDeskOwner
+    return isDispatchOwner || isDeskOwner
+  }
+
   const canStartVisit =
     canWork &&
     detail.my_assignment_role === 'lead' &&
@@ -879,16 +947,40 @@ export function ServiceRequestDetailPage() {
             {backTarget.label}
           </Button>
         </Link>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="ml-auto min-h-10"
-          leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-          onClick={() => void detailQuery.refetch()}
-        >
-          Refresh
-        </Button>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {refreshState === 'updated' && (
+            <span role="status" className="text-xs font-medium text-emerald-600">
+              Updated
+            </span>
+          )}
+          {(refreshState === 'error' || (refreshState === 'idle' && detailQuery.isError)) && (
+            <span role="alert" className="flex items-center gap-1.5 text-xs font-medium text-rose">
+              Refresh failed
+              <button
+                type="button"
+                className="font-semibold underline hover:text-ink"
+                onClick={() => void handleRefresh()}
+              >
+                Retry
+              </button>
+            </span>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="min-h-10"
+            disabled={refreshState === 'refreshing'}
+            leftIcon={
+              <RefreshCw
+                className={cn('h-3.5 w-3.5', refreshState === 'refreshing' && 'animate-spin')}
+              />
+            }
+            onClick={() => void handleRefresh()}
+          >
+            {refreshState === 'refreshing' ? 'Refreshing…' : 'Refresh'}
+          </Button>
+        </div>
       </div>
 
       <PageHeader
@@ -926,25 +1018,6 @@ export function ServiceRequestDetailPage() {
               </>
             )}
 
-            {detail.status === 'submitted' && !detail.accepted_at && canDispatch && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                loading={acceptMutation.isPending}
-                onClick={() => {
-                  void acceptMutation
-                    .mutateAsync({ id: detail.id, expectedVersion: detail.version })
-                    .then(() => toast('Request accepted into dispatch', { tone: 'success' }))
-                    .catch((err) => {
-                      if (!isAbortError(err)) toast(extractErrorMessage(err), { tone: 'danger' })
-                    })
-                }}
-              >
-                Accept Request
-              </Button>
-            )}
-
             {canDispatch &&
               ['submitted', 'assigned', 'in_progress', 'follow_up_required'].includes(
                 detail.status,
@@ -973,35 +1046,7 @@ export function ServiceRequestDetailPage() {
                 </Button>
               )}
 
-            {detail.status === 'work_completed' && canReview && !participatedSelfReviewBlocked && (
-              <>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  leftIcon={<FileCheck2 className="h-3.5 w-3.5" />}
-                  onClick={() => {
-                    setReviewDecision('approve')
-                    setReviewOpen(true)
-                  }}
-                >
-                  Approve Work
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setReviewDecision('request_rework')
-                    setReviewOpen(true)
-                  }}
-                >
-                  Request Rework
-                </Button>
-              </>
-            )}
-
-            {detail.status === 'coordinator_reviewed' && canReport && (
+            {(detail.status === 'coordinator_reviewed' || detail.status === 'work_completed') && canReport && (
               <Button
                 type="button"
                 variant="primary"
@@ -1071,20 +1116,6 @@ export function ServiceRequestDetailPage() {
 
       <PendingServiceOperationsBanner />
       <ViewerScopeNotice scope={detail.viewer_scope} />
-
-      {detail.status === 'work_completed' && canReview && participatedSelfReviewBlocked && (
-        <div
-          role="note"
-          data-testid="non-self-review-notice"
-          className="rounded-lg border border-amber/40 bg-amber-tint p-4 text-xs text-ink"
-        >
-          <p className="font-semibold">Non-Self-Review Rule Active</p>
-          <p className="mt-1 text-soft">
-            You participated in field visit execution on this ticket (including any earlier episode),
-            so another Coordinator or Backup Service Dispatcher must review and approve it.
-          </p>
-        </div>
-      )}
 
       {/* Core Customer, Site & Independent Timestamps */}
       <div className="grid gap-4 lg:grid-cols-3">
@@ -1202,7 +1233,7 @@ export function ServiceRequestDetailPage() {
                   <dd><ServiceTimestamp value={detail.work_completed_at} fallback="Pending" /></dd>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-muted">Coordinator Reviewed</dt>
+                  <dt className="text-muted">Ready to Report</dt>
                   <dd><ServiceTimestamp value={detail.coordinator_reviewed_at} fallback="Pending" /></dd>
                 </div>
                 <div className="flex justify-between gap-2">
@@ -1303,6 +1334,9 @@ export function ServiceRequestDetailPage() {
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <UrgentFlagBadge status={flag.status} />
+                        <span className="rounded bg-canvas px-2 py-0.5 text-[11px] font-medium text-soft border border-line">
+                          Routed to {SERVICE_URGENT_ROUTING_LABELS[flag.routing_target ?? 'dispatch']}
+                        </span>
                         {isHighlighted && (
                           <span className="rounded bg-rose-tint px-1.5 py-0.5 text-[10px] font-bold uppercase text-rose border border-rose/40">
                             Linked Alert
@@ -1340,7 +1374,7 @@ export function ServiceRequestDetailPage() {
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {flag.status === 'open' && canAckUrgent && (
+                      {flag.status === 'open' && canAckUrgent && canManageFlag(flag) && (
                         <Button
                           type="button"
                           variant="outline"
@@ -1350,7 +1384,7 @@ export function ServiceRequestDetailPage() {
                           Acknowledge
                         </Button>
                       )}
-                      {flag.status !== 'resolved' && canResolveUrgent && (
+                      {flag.status !== 'resolved' && canResolveUrgent && canManageFlag(flag) && (
                         <Button
                           type="button"
                           variant="secondary"
@@ -1367,7 +1401,7 @@ export function ServiceRequestDetailPage() {
                     flagId={flag.id}
                     deliverySummary={flag.delivery_summary}
                     deliveries={flag.deliveries}
-                    canOperate={canAckUrgent || canResolveUrgent}
+                    canOperate={canManageFlag(flag) && (canAckUrgent || canResolveUrgent)}
                   />
                 </div>
               )
@@ -1392,6 +1426,12 @@ export function ServiceRequestDetailPage() {
               const checkedKeys = Object.entries(visit.checklist ?? {})
                 .filter(([, checked]) => checked === true)
                 .map(([key]) => key)
+              if (
+                visit.customer_confirmed_working &&
+                !checkedKeys.includes('customer_service_confirmed')
+              ) {
+                checkedKeys.push('customer_service_confirmed')
+              }
               return (
                 <div
                   key={visit.id}
@@ -1425,7 +1465,9 @@ export function ServiceRequestDetailPage() {
                     <div className="flex flex-wrap gap-1.5">
                       {checkedKeys.map((key) => {
                         const label =
-                          activeChecklistItems.find((i) => i.key === key)?.label ?? key
+                          key === 'customer_service_confirmed'
+                            ? 'Customer confirmed service is working'
+                            : activeChecklistItems.find((i) => i.key === key)?.label ?? key
                         return (
                           <span
                             key={key}
@@ -1544,14 +1586,6 @@ export function ServiceRequestDetailPage() {
         expectedVersion={detail.version}
         candidates={candidatesQuery.data ?? []}
         existingMemberIds={detail.active_crew.map((m) => m.profile_id)}
-      />
-
-      <CoordinatorReviewDialog
-        open={reviewOpen}
-        onOpenChange={setReviewOpen}
-        requestId={detail.id}
-        expectedVersion={detail.version}
-        initialDecision={reviewDecision}
       />
 
       {handoffMode && (

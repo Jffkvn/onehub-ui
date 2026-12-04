@@ -3,24 +3,29 @@ import { getPhoneTabs, getPhoneWorkTools, resolvePhoneChrome } from './phoneNavi
 import { MOCK_ROLE_PERMISSIONS } from '@/components/patterns/DevRoleSwitcher'
 
 describe('phoneNavigation', () => {
-  it('gives technicians Home · Jobs · Attendance · Bike · Profile and keeps requests in My Equipment', () => {
+  it('gives technicians Home · Jobs · Equipment · Attendance · More and keeps Bike in More / Work tools', () => {
     const perms = MOCK_ROLE_PERMISSIONS.service_technician
     const tabs = getPhoneTabs(perms, ['service_technician'])
 
     expect(tabs.map((t) => [t.label, t.path])).toEqual([
       ['Home', '/dashboard'],
       ['Jobs', '/services/my-jobs'],
+      ['Equipment', '/my/assets'],
       ['Attendance', '/my/attendance'],
-      ['Bike', '/services/motorbikes'],
-      ['Profile', '/profile'],
+      ['More', '/profile'],
     ])
 
     const workTools = getPhoneWorkTools(perms, ['service_technician'])
-    expect(workTools.map(({ path }) => path)).toContain('/my/assets')
+    expect(workTools.map(({ path }) => path)).toContain('/services/motorbikes')
+    expect(workTools.map(({ path }) => path)).not.toContain('/my/assets')
     expect(workTools.map(({ path }) => path)).not.toContain('/services/my-float')
     expect(workTools.some((item) => item.path === '/services/my-jobs')).toBe(false)
     expect(workTools.some((item) => item.path === '/my/attendance')).toBe(false)
-    expect(workTools.some((item) => item.path === '/services/motorbikes')).toBe(false)
+
+    const equipChrome = resolvePhoneChrome('/my/assets', tabs)
+    expect(equipChrome.isTabRoot).toBe(true)
+    expect(equipChrome.activeTabPath).toBe('/my/assets')
+    expect(equipChrome.headerTitle).toBe('Equipment')
   })
 
   it('gives Service Desk Home · Queue · Attendance · Profile', () => {

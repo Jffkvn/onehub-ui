@@ -140,7 +140,7 @@ describe('ServiceRequestDetailPage', () => {
     mockLogContribution.mockReset()
   })
 
-  it('shows a dispatch-ready status summary using the saved workflow and lead', () => {
+  it('shows direct Ready to report status summary for Service Desk', () => {
     mockUseAuth.mockReturnValue({
       status: 'authenticated', session: { userId: ACTOR_ID },
       access: { profile: { id: ACTOR_ID }, roleKeys: ['service_desk'], permissionKeys: ['service_requests.read'] },
@@ -148,8 +148,8 @@ describe('ServiceRequestDetailPage', () => {
     mockUseDetail.mockReturnValue({ data: makeDetail({ status: 'work_completed' }), isLoading: false, isError: false })
     renderDetail()
     expect(screen.getByRole('heading', { name: 'Current status' })).toBeInTheDocument()
-    expect(screen.getByText('Work completed · Awaiting coordinator review')).toBeInTheDocument()
-    expect(screen.getByText('Coordinator reviews the completed visit')).toBeInTheDocument()
+    expect(screen.getByText('Ready to report to provider')).toBeInTheDocument()
+    expect(screen.getByText('Service Desk reports the outcome to the provider')).toBeInTheDocument()
   })
 
   it('lets Service Desk attach a provider ticket number after dispatch', async () => {
@@ -259,7 +259,7 @@ describe('ServiceRequestDetailPage', () => {
     expect(screen.queryByRole('button', { name: /Complete Work/i })).not.toBeInTheDocument()
   })
 
-  it('enforces non-self-review UI guard when coordinator participated in an earlier episode and handles redacted historical scope & closed-ticket urgent resolution', () => {
+  it('proceeds without coordinator review gate even if coordinator assisted earlier, and handles redacted historical scope & closed-ticket urgent resolution', () => {
     mockUseAuth.mockReturnValue({
       status: 'authenticated',
       session: { userId: ACTOR_ID },
@@ -327,7 +327,7 @@ describe('ServiceRequestDetailPage', () => {
     })
 
     const fullView = renderDetail(`/services/requests/${BASE_ID}?from=/services/dispatch?type=installation`)
-    expect(screen.getByTestId('non-self-review-notice')).toBeInTheDocument()
+    expect(screen.queryByTestId('non-self-review-notice')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Approve Work/i })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Resolve Flag/i })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Back to Queue/i })).toHaveAttribute(

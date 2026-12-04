@@ -76,7 +76,15 @@ export function ServiceIntakePage() {
   const canReadAll = hasPermission('service_requests.read')
   const draftParamId = searchParams.get('draft')
   const rawQueue = searchParams.get('queue')
-  const intakeQueues = ['draft', 'queued', 'ongoing', 'ready_to_report', 'reported_to_provider'] as const
+  const intakeQueues = [
+    'incoming_today',
+    'ready_to_report',
+    'reported_to_provider',
+    'closed_today',
+    'draft',
+    'queued',
+    'ongoing',
+  ] as const
   type IntakeQueue = 'all' | typeof intakeQueues[number]
   const ticketSearch = searchParams.get('ticket') ?? ''
   const queueFilter: IntakeQueue = intakeQueues.find((queue) => queue === rawQueue) ?? 'all'
@@ -108,18 +116,25 @@ export function ServiceIntakePage() {
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
 
+  const isDateScopedQueue = queueFilter === 'incoming_today' || queueFilter === 'closed_today'
   const queues: Record<IntakeQueue, ServiceRequestStatus[]> = {
-    all: ['draft', 'submitted', 'coordinator_reviewed', 'reported_to_provider'],
+    all: ['draft', 'submitted', 'coordinator_reviewed', 'work_completed', 'reported_to_provider'],
+    incoming_today: [],
+    closed_today: [],
     draft: ['draft'],
     queued: ['submitted'],
     ongoing: ['assigned', 'in_progress'],
-    ready_to_report: ['coordinator_reviewed'],
+    ready_to_report: ['coordinator_reviewed', 'work_completed'],
     reported_to_provider: ['reported_to_provider'],
   }
   const draftDetailQuery = useServiceRequestDetail(draftParamId ?? undefined, Boolean(draftParamId))
   const listQuery = useServiceRequests(
     {
-      statuses: ticketSearch.trim() && queueFilter === 'all' ? undefined : queues[queueFilter],
+      statuses:
+        isDateScopedQueue || (ticketSearch.trim() && queueFilter === 'all')
+          ? undefined
+          : queues[queueFilter],
+      ...(isDateScopedQueue ? { dateScope: queueFilter } : {}),
       ...(ticketSearch.trim() ? { search: ticketSearch.trim() } : {}),
       limit: INTAKE_PAGE_SIZE,
       offset: (queuePage - 1) * INTAKE_PAGE_SIZE,
@@ -580,11 +595,13 @@ export function ServiceIntakePage() {
             {(
               [
                 ['all', 'All Queue'],
+                ['incoming_today', 'Incoming today'],
+                ['ready_to_report', 'Ready to report'],
+                ['reported_to_provider', 'Awaiting provider confirmation'],
+                ['closed_today', 'Closed today'],
                 ['draft', 'Drafts to Submit'],
                 ['queued', 'Awaiting Assignment'],
                 ['ongoing', 'With Field Team'],
-                ['ready_to_report', 'Ready to Report'],
-                ['reported_to_provider', 'Awaiting Provider Confirmation'],
               ] as const
             ).map(([key, label]) => (
               <Button
@@ -682,17 +699,25 @@ export function ServiceIntakePage() {
                     >
                       <Button
                         type="button"
-                        variant={row.status === 'coordinator_reviewed' ? 'primary' : 'secondary'}
+                        variant={
+                          row.status === 'coordinator_reviewed' ||
+                          row.status === 'work_completed' ||
+                          row.status === 'reported_to_provider'
+                            ? 'primary'
+                            : 'secondary'
+                        }
                         size="sm"
                         leftIcon={
-                          row.status === 'coordinator_reviewed' ? (
+                          row.status === 'coordinator_reviewed' || row.status === 'work_completed' ? (
                             <CheckCircle2 className="h-3.5 w-3.5" />
                           ) : undefined
                         }
                       >
-                        {row.status === 'coordinator_reviewed'
+                        {row.status === 'coordinator_reviewed' || row.status === 'work_completed'
                           ? 'Report to Provider'
-                          : 'Open Ticket'}
+                          : row.status === 'reported_to_provider'
+                            ? 'Record Confirmation'
+                            : 'Open Ticket'}
                       </Button>
                     </Link>
                   </div>

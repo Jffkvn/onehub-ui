@@ -118,7 +118,7 @@ export function MyServiceJobsPage() {
     <div className="space-y-6">
       <PageHeader
         title="My Service Jobs"
-        subtitle="Active visits, work awaiting review, and past jobs."
+        subtitle="Active visits, provider handoff, and past jobs."
       />
 
       <PendingServiceOperationsBanner intentPrefix="service:visit:" />
@@ -128,7 +128,7 @@ export function MyServiceJobsPage() {
           [
             ['all', 'All Jobs'],
             ['active', `Active (${activeTotal})`],
-            ['awaiting_review', `Awaiting Review (${reviewTotal})`],
+            ['awaiting_review', `With Service Desk (${reviewTotal})`],
             ['historical', `Past Jobs (${pastTotal})`],
           ] as const
         ).map(([key, label]) => (
@@ -243,16 +243,16 @@ export function MyServiceJobsPage() {
           {showReview && (reviewTotal > 0 || sectionFilter === 'awaiting_review' || reviewQuery.isError || reviewPage > 1) && (
             <section className="space-y-3">
               <h2 className="font-display text-sm font-bold uppercase tracking-wider text-muted">
-                Awaiting Review &amp; Provider Handoff ({reviewTotal})
+                With Service Desk ({reviewTotal})
               </h2>
               {reviewQuery.isError ? (
                 <EmptyState
-                  title="Could not load review-pending jobs"
+                  title="Could not load Service Desk handoff jobs"
                   description={reviewQuery.error.message}
                 />
               ) : reviewRows.length === 0 ? (
                 <p className="rounded-lg border border-line bg-surface p-4 text-xs text-muted">
-                  No completed visits awaiting coordinator review or provider confirmation.
+                  No completed visits with Service Desk for provider reporting or confirmation.
                 </p>
               ) : (
                 <div className="space-y-2.5">
@@ -274,6 +274,11 @@ export function MyServiceJobsPage() {
                           <p className="text-sm font-medium text-ink">
                             {formatServiceLocation(row.site_name, row.area_label)} — {row.provider_name}
                           </p>
+                          <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                            {row.status === 'reported_to_provider'
+                              ? `Next action: Service Desk awaiting confirmation from ${row.provider_name}`
+                              : `Next action: Service Desk to report completion to ${row.provider_name}`}
+                          </p>
                         </div>
                         <span className="text-xs text-muted">View Ticket →</span>
                       </div>
@@ -286,7 +291,7 @@ export function MyServiceJobsPage() {
                 pageSize={MY_JOBS_PAGE_SIZE}
                 totalCount={reviewTotal}
                 onPageChange={(nextPage) => updatePage('reviewPage', nextPage)}
-                label="Awaiting review jobs pagination"
+                label="Service Desk handoff jobs pagination"
               />
             </section>
           )}
@@ -294,7 +299,7 @@ export function MyServiceJobsPage() {
           {showPast && (pastTotal > 0 || sectionFilter === 'historical' || pastQuery.isError || pastPage > 1) && (
             <section className="space-y-3">
               <h2 className="font-display text-sm font-bold uppercase tracking-wider text-muted">
-                Past / Historical Participation ({pastTotal})
+                Past Jobs ({pastTotal})
               </h2>
               {pastQuery.isError ? (
                 <EmptyState

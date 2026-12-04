@@ -52,7 +52,7 @@ describe('ProfilePage', () => {
       access: {
         profile: { id: 'tech-1', displayName: 'Isaac Ssemanda', status: 'active' },
         roleKeys: ['service_technician'],
-        permissionKeys: ['service_visits.read_assigned', 'training.read_self'],
+        permissionKeys: ['service_visits.read_assigned', 'service_visits.work_assigned', 'training.read_self'],
       },
       signOut,
     })
@@ -68,8 +68,12 @@ describe('ProfilePage', () => {
       </QueryClientProvider>,
     )
 
+    expect(screen.getByRole('heading', { level: 1, name: 'More' })).toBeInTheDocument()
     expect(screen.getByText('Isaac Ssemanda')).toBeInTheDocument()
     expect(screen.getByText('Service Technician')).toBeInTheDocument()
+    const tools = screen.getByRole('region', { name: 'Field & work tools' })
+    expect(tools).toContainElement(screen.getByRole('link', { name: 'Bike' }))
+    expect(screen.getByRole('link', { name: 'Bike' })).toHaveAttribute('href', '/services/motorbikes')
     const hr = screen.getByText('My HR').closest('details')
     expect(hr).toContainElement(screen.getByText('Employee details & HR record'))
     expect(screen.getByText('Employee details & HR record')).toHaveAttribute('href', '/my/profile')

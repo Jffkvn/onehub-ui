@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
+import { StatusPill } from '@/components/ui/StatusPill'
+import { cn } from '@/lib/utils'
 import { type IdentityScopeRef } from '@/lib/idempotency/pendingOperations'
 import { validateFieldQuantity } from './fieldDraft'
 import { fieldStockApi, type DraftStockLine, type FieldStockAction, type FieldStockRequest, type StockSerial, type WarehouseItem } from './fieldStockApi'
@@ -11,17 +13,33 @@ import { fieldStockApi, type DraftStockLine, type FieldStockAction, type FieldSt
 const panel = 'space-y-3 rounded-lg border border-line bg-surface p-4'
 const control = 'min-h-11 w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink'
 const dateTime = new Intl.DateTimeFormat('en-UG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Kampala' })
-const labels: Record<FieldStockRequest['status'], string> = {
-  requested: 'Awaiting warehouse approval',
-  finance_review: 'Awaiting finance approval',
-  finance_cleared: 'Finance approved · Awaiting warehouse',
-  approved: 'Approved · Ready for pickup',
-  handed_over: 'Handed over',
-  declined: 'Declined',
-  cancelled: 'Cancelled',
+export const fieldStockStatusMeta: Record<
+  FieldStockRequest['status'],
+  { label: string; tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger' }
+> = {
+  requested: { label: 'Awaiting warehouse approval', tone: 'warning' },
+  finance_review: { label: 'Awaiting finance approval', tone: 'warning' },
+  finance_cleared: { label: 'Finance approved · Awaiting warehouse', tone: 'info' },
+  approved: { label: 'Approved · Ready for pickup', tone: 'success' },
+  handed_over: { label: 'Handed over', tone: 'neutral' },
+  declined: { label: 'Declined', tone: 'danger' },
+  cancelled: { label: 'Cancelled', tone: 'neutral' },
 }
 const ugx = new Intl.NumberFormat('en-UG', { style: 'currency', currency: 'UGX' })
 const kindLabels: Record<WarehouseItem['kind'], string> = { router: 'Routers', tool: 'Tools', material: 'Consumables' }
+
+export function SerialNumberList({ serials }: { serials: string[] }) {
+  if (!serials.length) return null
+  return (
+    <ul className="mt-1 space-y-0.5 font-mono text-xs sm:text-sm font-medium text-ink">
+      {serials.map((sn) => (
+        <li key={sn} className="break-words sm:whitespace-nowrap">
+          {sn}
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 function optionKey(item: Pick<WarehouseItem, 'kind' | 'item_key'>) {
   return JSON.stringify([item.kind, item.item_key])
@@ -102,8 +120,13 @@ function RequestComposer({ scope, catalog, allowance, onClose, onSaved }: {
         </select>
       </label>
       {selected && <div className="space-y-2">
-        <p className="text-sm text-soft">{selected.available} {selected.unit} available at {selected.warehouse_name}.</p>
-        {selected.kind === 'router' && <p className="text-sm text-soft">You can request {remaining} more under the five-router allowance.</p>}
+        <p className="text-sm font-medium text-ink">{selected.available} {selected.unit} available at {selected.warehouse_name}.</p>
+        {selected.kind === 'router' && (
+          <p className="text-sm text-soft">
+            Remaining router allowance: <strong className="text-ink">{remaining}</strong> of 5
+            {selected.available < remaining ? ` (${selected.available} in stock at ${selected.warehouse_name})` : ''}.
+          </p>
+        )}
         <label className="block space-y-1 text-sm font-medium">
           <span>Quantity</span>
           <input className={control} value={quantity} type="text" inputMode="numeric" disabled={submitRequest.isPending}
@@ -158,21 +181,21 @@ function SerialPicker({ scope, line, chosen, onChange }: {
     {query.data?.length === 0 && <p className="text-sm text-muted">No available serials match.</p>}
     {options.map((unit) => {
       const checked = chosen.some(({ id }) => id === unit.id)
-      return <label key={unit.id} className="flex min-h-10 items-center gap-2 break-all text-sm">
+      return <label key={unit.id} className="flex min-h-10 items-center gap-2 font-mono text-sm font-medium text-ink break-all">
         <input type="checkbox" checked={checked} disabled={!checked && chosen.length >= line.quantity}
           onChange={() => onChange(checked ? chosen.filter(({ id }) => id !== unit.id) : [...chosen, unit])} />
-        {unit.serial_number}
+        <span>{unit.serial_number}</span>
       </label>
     })}
   </fieldset>
 }
 
-const actionLabels: Record<FieldStockAction, string> = {
+export const fieldStockActionLabels: Record<FieldStockAction, string> = {
   approve: 'Approve and reserve', handover: 'Mark handed over', decline: 'Decline request',
   cancel: 'Cancel request', clear_finance: 'Approve for warehouse',
 }
 
-function WarehouseAction({ scope, request, action, onClose, onSaved }: {
+export function FieldStockActionDialog({ scope, request, action, onClose, onSaved }: {
   scope: IdentityScopeRef
   request: FieldStockRequest
   action: FieldStockAction
@@ -187,24 +210,24 @@ function WarehouseAction({ scope, request, action, onClose, onSaved }: {
       Object.fromEntries(Object.entries(picked).map(([id, units]) => [id, units.map((unit) => unit.id)]))),
     onSuccess: onSaved,
   })
-  return <Dialog open title={actionLabels[action]} onOpenChange={(open) => { if (!open && !change.isPending) onClose() }}>
+  return <Dialog open title={fieldStockActionLabels[action]} onOpenChange={(open) => { if (!open && !change.isPending) onClose() }}>
     <div className="space-y-4">
-      <p className="text-sm text-soft">{[request.requester_name, request.warehouse_name].filter(Boolean).join(' · ')}</p>
-      {action === 'clear_finance' && request.finance_value != null && <p className="text-sm">
+      <p className="text-sm font-medium text-ink">{[request.requester_name, request.warehouse_name].filter(Boolean).join(' · ')}</p>
+      {action === 'clear_finance' && request.finance_value != null && <p className="text-sm text-ink">
         Estimated value {ugx.format(request.finance_value)}
       </p>}
-      {action === 'handover' && <p className="text-sm">Confirm when the technician has physically received these items.</p>}
-      <ul className="space-y-1 text-sm">
+      {action === 'handover' && <p className="text-sm text-ink">Confirm when the technician has physically received these reserved serials.</p>}
+      <ul className="space-y-2 text-sm text-ink">
         {request.lines.map((line) => <li key={line.id}>
-          {line.quantity} × {line.name}
-          {line.serials.length > 0 && <p className="break-all text-muted">{line.serials.join(', ')}</p>}
+          <span className="font-medium">{line.quantity} × {line.name}</span>
+          <SerialNumberList serials={line.serials} />
         </li>)}
       </ul>
       {action === 'approve' && serialLines.map((line) => <SerialPicker key={line.id} scope={scope} line={line}
         chosen={picked[line.id] ?? []} onChange={(units) => setPicked({ ...picked, [line.id]: units })} />)}
       {change.error && <p role="alert" className="text-sm text-rose-600">{change.error.message}</p>}
       <Button disabled={!selectionReady || change.isPending} onClick={() => change.mutate()}>
-        {change.isPending ? 'Saving…' : actionLabels[action]}
+        {change.isPending ? 'Saving…' : fieldStockActionLabels[action]}
       </Button>
     </div>
   </Dialog>
@@ -216,6 +239,8 @@ export function FieldStockRequests({ scope, manage = false, canIssue = false, ca
   canIssue?: boolean
   canApprove?: boolean
 }) {
+  const [searchParams] = useSearchParams()
+  const highlightedRequestId = searchParams.get('request')
   const [composing, setComposing] = useState(false)
   const [selectedAction, setSelectedAction] = useState<{ request: FieldStockRequest; action: FieldStockAction }>()
   const [notice, setNotice] = useState('')
@@ -228,24 +253,48 @@ export function FieldStockRequests({ scope, manage = false, canIssue = false, ca
   const catalog = query.data?.catalog ?? []
   const requests = query.data?.requests ?? []
 
+  useEffect(() => {
+    if (!highlightedRequestId || !requests.length) return
+    document.getElementById(`field-stock-${highlightedRequestId}`)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+  }, [highlightedRequestId, requests.length])
+
   function refresh() {
     void client.invalidateQueries({ queryKey: ['field-stock'] })
     void client.invalidateQueries({ queryKey: ['warehouse'] })
+    void client.invalidateQueries({ queryKey: ['work-dashboard'] })
     void client.invalidateQueries({ queryKey: ['employee-equipment'] })
+    void client.invalidateQueries({ queryKey: ['notifications'] })
   }
 
   return <section aria-label={manage ? 'Technician equipment requests' : 'Warehouse requests'} className="space-y-3">
     <div className={panel}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">{manage ? 'Technician equipment requests' : 'Warehouse requests'}</h2>
-        {!manage && <Button disabled={!catalog.length} onClick={() => { setComposing(true); void query.refetch() }}>Request from warehouse</Button>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-ink">{manage ? 'Technician equipment requests' : 'Warehouse requests'}</h2>
+          {!manage && (
+            <p className="text-xs text-soft">
+              Request routers, tools, and consumables from the warehouse and track approval or pickup status.
+            </p>
+          )}
+        </div>
+        {!manage && (
+          <Button
+            variant="primary"
+            size="lg"
+            className="min-h-11 shrink-0"
+            disabled={!catalog.length}
+            onClick={() => { setComposing(true); void query.refetch() }}
+          >
+            Request from warehouse
+          </Button>
+        )}
       </div>
       {query.isPending && <p role="status" className="text-sm text-muted">{manage ? 'Loading requests…' : 'Checking warehouse stock…'}</p>}
       {query.error && <p role="alert" className="text-sm text-rose-600">{query.error.message}{' '}
         <button type="button" className="underline" onClick={() => void query.refetch()}>Retry</button></p>}
       {!manage && query.data && !catalog.length && <p className="text-sm text-muted">The warehouse has no equipment available to request.</p>}
-      {!manage && <Link className="text-sm text-emerald-600 underline" to="/services/my-float">View issued routers and returns</Link>}
-      {notice && <p role="status" className="text-sm text-soft">{notice}</p>}
+      {!manage && <Link className="inline-block text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-400" to="/services/my-float">View issued routers and returns</Link>}
+      {notice && <p role="status" className="text-sm font-medium text-emerald-700 dark:text-emerald-400">{notice}</p>}
     </div>
     {query.data && !requests.length && <p className={panel}>No warehouse requests yet.</p>}
     {requests.map((request) => {
@@ -256,28 +305,36 @@ export function FieldStockRequests({ scope, manage = false, canIssue = false, ca
       if (manage && canApprove && request.status === 'finance_review') actions.push('clear_finance')
       if (manage && canIssue && request.status === 'approved') actions.push('handover')
       if (manage && canIssue && awaiting) actions.push('decline')
-      return <article key={request.id} className={panel}>
+      const meta = fieldStockStatusMeta[request.status]
+      const isHighlighted = highlightedRequestId === request.id
+      return <article
+        key={request.id}
+        id={`field-stock-${request.id}`}
+        data-highlighted-request={isHighlighted ? 'true' : undefined}
+        className={cn(panel, isHighlighted && 'border-emerald ring-2 ring-emerald/30')}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-semibold">{(manage && request.requester_name) || request.warehouse_name}</h3>
-          <p className="font-medium text-soft">{labels[request.status]}</p>
+          <h3 className="font-semibold text-ink">{(manage && request.requester_name) || request.warehouse_name}</h3>
+          <StatusPill tone={meta.tone}>{meta.label}</StatusPill>
         </div>
-        <p className="text-sm text-muted">{manage && request.warehouse_name + ' · '}Requested {dateTime.format(new Date(request.created_at))}</p>
-        <ul className="space-y-1 text-sm">
-          {request.lines.map((line) => <li key={line.id}>{line.quantity} × {line.name}
-            {line.serials.length > 0 && <p className="break-all text-muted">{line.serials.join(', ')}</p>}
+        <p className="text-sm text-soft">{manage && request.warehouse_name + ' · '}Requested {dateTime.format(new Date(request.created_at))}</p>
+        <ul className="space-y-2 text-sm text-ink">
+          {request.lines.map((line) => <li key={line.id}>
+            <span className="font-medium">{line.quantity} × {line.name}</span>
+            <SerialNumberList serials={line.serials} />
           </li>)}
         </ul>
-        {request.approved_at && <p className="text-sm text-muted">Approved {dateTime.format(new Date(request.approved_at))}</p>}
-        {request.handed_over_at && <p className="text-sm text-muted">Handed over {dateTime.format(new Date(request.handed_over_at))}</p>}
+        {request.approved_at && <p className="text-xs text-soft">Approved {dateTime.format(new Date(request.approved_at))}</p>}
+        {request.handed_over_at && <p className="text-xs text-soft">Handed over {dateTime.format(new Date(request.handed_over_at))}</p>}
         {actions.length > 0 && <div className="flex flex-wrap gap-2">
           {actions.map((action) => <Button key={action} variant={action === 'approve' || action === 'handover' ? 'primary' : 'outline'}
-            size="sm" onClick={() => setSelectedAction({ request, action })}>{actionLabels[action]}</Button>)}
+            size="sm" onClick={() => setSelectedAction({ request, action })}>{fieldStockActionLabels[action]}</Button>)}
         </div>}
       </article>
     })}
     {composing && query.data && <RequestComposer scope={scope} catalog={catalog} allowance={query.data.router_allowance}
       onClose={() => setComposing(false)} onSaved={() => { setComposing(false); setNotice('Request sent to the warehouse.'); refresh() }} />}
-    {selectedAction && <WarehouseAction scope={scope} {...selectedAction} onClose={() => setSelectedAction(undefined)}
-      onSaved={(status) => { setSelectedAction(undefined); setNotice(labels[status]); refresh() }} />}
+    {selectedAction && <FieldStockActionDialog scope={scope} {...selectedAction} onClose={() => setSelectedAction(undefined)}
+      onSaved={(status) => { setSelectedAction(undefined); setNotice(fieldStockStatusMeta[status].label); refresh() }} />}
   </section>
 }

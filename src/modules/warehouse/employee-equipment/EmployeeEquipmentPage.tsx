@@ -209,12 +209,40 @@ function EmployeeEquipmentWorkspace({ manage, scope, canPrepare, fieldTechnician
     {!manage && query.data && !query.data.linked && <p className={panel}>Ask HR to link your account to your employee record.</p>}
     {!manage && query.data?.linked && <section className={panel} aria-label="Assigned equipment">
       <h2 className="font-semibold text-ink">Assigned equipment</h2>
-      {query.data.issued.length ? <ul className="divide-y divide-line">
-        {query.data.issued.map((item) => <li key={item.id} className="py-2 text-sm">
-          <p className="font-medium">{item.model_name}</p>
-          <p className="text-soft">{item.serial_number}{item.expected_return_date && ' · Return by ' + formatLocalDateLabel(item.expected_return_date)}</p>
-        </li>)}
-      </ul> : <p className="text-sm text-muted">You have no equipment on issue.</p>}
+      {query.data.issued.length ? (() => {
+        const grouped = Array.from(
+          query.data.issued.reduce((map, item) => {
+            const list = map.get(item.model_name) ?? []
+            list.push(item)
+            map.set(item.model_name, list)
+            return map
+          }, new Map<string, typeof query.data.issued>()),
+        )
+        return <div className="divide-y divide-line">
+          {grouped.map(([modelName, items]) => (
+            <div key={modelName} className="space-y-1.5 py-3 first:pt-0 last:pb-0">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-semibold text-ink">{modelName}</h3>
+                <span className="rounded-full border border-line bg-canvas px-2 py-0.5 text-xs font-semibold tabular-nums text-soft">
+                  {items.length}
+                </span>
+              </div>
+              <ul className="space-y-1 font-mono text-xs sm:text-sm font-medium text-ink">
+                {items.map((item) => (
+                  <li key={item.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="break-all">{item.serial_number}</span>
+                    {item.expected_return_date && (
+                      <span className="font-sans text-xs font-normal text-soft">
+                        Return by {formatLocalDateLabel(item.expected_return_date)}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      })() : <p className="text-sm text-muted">You have no equipment on issue.</p>}
     </section>}
     {query.data && (manage || query.data.linked) && <section className="space-y-3" aria-label="Equipment requests">
       {!fieldTechnician && !query.data.requests.length && <p className={panel}>{requestId ? 'This equipment request is unavailable.' : 'No equipment requests on this page.'}</p>}

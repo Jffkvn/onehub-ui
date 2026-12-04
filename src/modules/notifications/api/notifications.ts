@@ -236,8 +236,11 @@ export function useNotificationBellState({
       Boolean(identityScope.identityKey) &&
       !isMonitorOnly &&
       !(import.meta.env.DEV && auth.devPreviewRole),
-    refetchInterval: 30_000,
-    staleTime: 10_000,
+    refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
   })
 }
 
@@ -255,8 +258,11 @@ export function useNotifications() {
       Boolean(identityScope.identityKey) &&
       !isMonitorOnly &&
       !(import.meta.env.DEV && auth.devPreviewRole),
-    refetchInterval: 30_000,
-    staleTime: 10_000,
+    refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
   })
 }
 

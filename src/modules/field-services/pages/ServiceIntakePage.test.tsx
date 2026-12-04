@@ -253,7 +253,7 @@ describe('ServiceIntakePage', () => {
 
     expect(mockUseServiceRequests).toHaveBeenCalledWith(
       expect.objectContaining({
-        statuses: ['draft', 'submitted', 'coordinator_reviewed', 'reported_to_provider'],
+        statuses: ['draft', 'submitted', 'coordinator_reviewed', 'work_completed', 'reported_to_provider'],
         limit: 25,
         offset: 0,
       }),
@@ -282,14 +282,38 @@ describe('ServiceIntakePage', () => {
 
     expect(mockUseServiceRequests).toHaveBeenCalledWith(
       expect.objectContaining({
-        statuses: ['coordinator_reviewed'],
+        statuses: ['coordinator_reviewed', 'work_completed'],
         limit: 25,
         offset: 0,
       }),
       true,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Awaiting Provider Confirmation' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Incoming today' }))
+    expect(screen.getByTestId('intake-location')).toHaveTextContent(
+      '/services/intake?queue=incoming_today',
+    )
+    expect(mockUseServiceRequests).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        statuses: undefined,
+        dateScope: 'incoming_today',
+      }),
+      true,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Closed today' }))
+    expect(screen.getByTestId('intake-location')).toHaveTextContent(
+      '/services/intake?queue=closed_today',
+    )
+    expect(mockUseServiceRequests).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        statuses: undefined,
+        dateScope: 'closed_today',
+      }),
+      true,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Awaiting provider confirmation' }))
     expect(screen.getByTestId('intake-location')).toHaveTextContent(
       '/services/intake?queue=reported_to_provider',
     )

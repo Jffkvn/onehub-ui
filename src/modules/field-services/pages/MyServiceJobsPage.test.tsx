@@ -103,7 +103,7 @@ describe('MyServiceJobsPage', () => {
     expect(screen.getByText('Lead Engineer')).toBeInTheDocument()
     expect(screen.getByText(/Visit in progress/i)).toBeInTheDocument()
     expect(screen.getByText(/1 urgent flag\(s\)/i)).toBeInTheDocument()
-    expect(screen.getByText(/Past \/ Historical Participation \(1\)/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Past Jobs \(1\)/i })).toBeInTheDocument()
     expect(screen.getByText('SRV-2026-00004')).toBeInTheDocument()
   })
 
@@ -197,7 +197,7 @@ describe('MyServiceJobsPage', () => {
     renderMyJobs('/services/my-jobs')
 
     expect(screen.getByText(/Active Crew Assignments \(60\)/i)).toBeInTheDocument()
-    expect(screen.getByText(/Past \/ Historical Participation \(35\)/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Past Jobs \(35\)/i })).toBeInTheDocument()
     expect(screen.getByText('SRV-ACT-001')).toBeInTheDocument()
     expect(screen.getByText('SRV-HIST-001')).toBeInTheDocument()
 
@@ -323,8 +323,9 @@ describe('MyServiceJobsPage', () => {
     expect(screen.queryByText('SRV-2026-CLOSED')).not.toBeInTheDocument()
     expect(screen.queryByText('SRV-2026-REVIEW')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /Awaiting Review \(1\)/i }))
+    fireEvent.click(screen.getByRole('button', { name: /With Service Desk \(1\)/i }))
     expect(screen.getByText('SRV-2026-REVIEW')).toBeInTheDocument()
+    expect(screen.getByText(/Next action: Service Desk to report completion to Roke Telkom/i)).toBeInTheDocument()
     expect(screen.getByTestId('my-jobs-loc')).toHaveTextContent('/services/my-jobs?section=awaiting_review')
 
     fireEvent.click(screen.getByRole('button', { name: /Past Jobs \(1\)/i }))

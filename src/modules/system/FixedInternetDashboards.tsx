@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import {
-  AlertTriangle, ArrowUpRight, Bike, CheckCircle2, ClipboardCheck, ClipboardList, Clock, ClockAlert,
-  FilePenLine, FilePlus2, History, Inbox, Radio, Router, Send, UserRoundPlus, Wrench,
+  AlertTriangle, ArrowUpRight, Bike, CheckCircle2, ClipboardList, Clock, ClockAlert,
+  FilePlus2, History, Inbox, Radio, Router, Send, UserRoundPlus, Wrench,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAttendanceTodayContext } from '@/modules/attendance/api/attendance'
@@ -20,6 +20,7 @@ import {
   useServiceMotorbikes,
   useServiceOverviewCounts,
   useServiceRequests,
+  useServiceUrgentFlags,
   type ServiceActivitySummary,
 } from '@/modules/field-services/api/services'
 import {
@@ -31,6 +32,7 @@ import {
   classifyTechnicianAssignmentBucket,
   isServiceRequestOverdue,
   SERVICE_TYPE_LABELS,
+  SERVICE_URGENT_REASON_LABELS,
   type ServiceRequestListRow,
   formatServiceLocation,
 } from '@/modules/field-services/schemas/services'
@@ -115,23 +117,40 @@ export function ServiceDeskDashboard({
   live,
   canIntake,
   canReadService,
+  canReadAlerts = false,
 }: {
   live: boolean
   canIntake: boolean
   canReadService: boolean
+  canReadAlerts?: boolean
 }) {
   const overview = useServiceOverviewCounts(live && canReadService, liveRefreshMs)
   const attentionQueue = useServiceRequests(
-    { statuses: ['draft', 'coordinator_reviewed'], limit: 6, offset: 0 },
+    {
+      statuses: ['coordinator_reviewed', 'work_completed', 'reported_to_provider', 'draft'],
+      limit: 8,
+      offset: 0,
+    },
     live && canReadService,
     liveRefreshMs,
   )
+  const deskUrgent = useServiceUrgentFlags({
+    routingTarget: 'service_desk',
+    status: 'unresolved',
+    limit: 6,
+    offset: 0,
+    enabled: live && canReadService && canReadAlerts,
+  })
   const activity = useServiceActivityWindow(live && canReadService)
 
   const queues = overview.data?.queues
   const rows = attentionQueue.data?.rows ?? []
+  const urgentFlags = deskUrgent.data?.rows ?? []
   const queued = queues?.submitted_count
   const inField = queues ? queues.assigned_count + queues.in_progress_count : undefined
+  const readyToReportCount =
+    queues?.ready_to_report_count ??
+    (queues ? queues.coordinator_reviewed_count + queues.work_completed_count : undefined)
 
   return (
     <div className="space-y-5">
@@ -148,32 +167,45 @@ export function ServiceDeskDashboard({
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-soft">
           <Link className="hover:underline" to="/services/intake?queue=queued"><strong className="text-ink">{queued ?? '—'}</strong> awaiting assignment</Link>
           <Link className="hover:underline" to="/services/intake?queue=ongoing"><strong className="text-ink">{inField ?? '—'}</strong> with the field team</Link>
+          {(queues?.draft_count ?? 0) > 0 && (
+            <Link className="hover:underline" to="/services/intake?queue=draft">
+              <strong className="text-ink">{queues?.draft_count}</strong>{' '}
+              {queues?.draft_count === 1 ? 'draft' : 'drafts'} to submit
+            </Link>
+          )}
         </div>
       </section>
-      <section aria-label="Service desk work overview" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <section aria-label="Service desk work overview" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <ActionCard
-          label="Drafts to Submit"
-          accent={{ icon: FilePenLine, tone: "amber" }}
-          value={queues?.draft_count}
-          path="/services/intake?queue=draft"
-          tone={(queues?.draft_count ?? 0) > 0 ? 'warning' : 'default'}
+          label="Incoming today"
+          accent={{ icon: Inbox, tone: "blue" }}
+          value={queues?.incoming_today_count}
+          path="/services/intake?queue=incoming_today"
           failed={overview.isError}
           onRetry={() => void overview.refetch()}
         />
         <ActionCard
-          label="Ready to Report to Provider"
+          label="Ready to report"
           accent={{ icon: Send, tone: "teal" }}
-          value={queues?.coordinator_reviewed_count}
+          value={readyToReportCount}
           path="/services/intake?queue=ready_to_report"
-          tone={(queues?.coordinator_reviewed_count ?? 0) > 0 ? 'success' : 'default'}
+          tone={(readyToReportCount ?? 0) > 0 ? 'success' : 'default'}
           failed={overview.isError}
           onRetry={() => void overview.refetch()}
         />
         <ActionCard
-          label="Awaiting Provider Confirmation"
+          label="Awaiting provider confirmation"
           accent={{ icon: Clock, tone: "blue" }}
           value={queues?.reported_to_provider_count}
           path="/services/intake?queue=reported_to_provider"
+          failed={overview.isError}
+          onRetry={() => void overview.refetch()}
+        />
+        <ActionCard
+          label="Closed today"
+          accent={{ icon: CheckCircle2, tone: "teal" }}
+          value={queues?.closed_today_count}
+          path="/services/intake?queue=closed_today"
           failed={overview.isError}
           onRetry={() => void overview.refetch()}
         />
@@ -199,19 +231,54 @@ export function ServiceDeskDashboard({
               Retry
             </Button>
           </div>
-        ) : rows.length === 0 ? (
+        ) : rows.length === 0 && urgentFlags.length === 0 ? (
           <EmptyState
             title="All caught up"
-            description="No intake drafts or coordinator-reviewed tickets need Service Desk action right now."
+            description="No completed jobs, provider handoffs, drafts, or provider alerts need Service Desk action right now."
             icon={<CheckCircle2 className="h-5 w-5" />}
           />
         ) : (
           <ul className="divide-y divide-line">
+            {urgentFlags.map((flag) => (
+              <li
+                key={`urgent-${flag.id}`}
+                className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-ink">{flag.internal_code}</span>
+                    <UrgentFlagBadge status={flag.status} />
+                    <span className="text-xs font-medium text-rose">
+                      {SERVICE_URGENT_REASON_LABELS[flag.reason_code]}
+                    </span>
+                  </div>
+                  <p className="break-words text-base font-medium text-ink">
+                    {formatServiceLocation(flag.site_name, flag.area_label)}
+                  </p>
+                  <p className="break-words text-sm text-soft">{flag.summary}</p>
+                </div>
+                <Link
+                  to={`/services/requests/${flag.service_request_id}?urgent=${flag.id}&from=${encodeURIComponent('/dashboard')}`}
+                  className="shrink-0 self-start sm:self-auto"
+                >
+                  <Button type="button" size="sm" variant="danger" className="min-h-10">
+                    Review Alert
+                  </Button>
+                </Link>
+              </li>
+            ))}
             {rows.map((row) => {
               const targetPath =
                 row.status === 'draft'
                   ? `/services/intake?draft=${row.id}`
                   : `/services/requests/${row.id}?from=${encodeURIComponent('/dashboard')}`
+
+              const actionLabel =
+                row.status === 'draft'
+                  ? 'Resume Draft'
+                  : row.status === 'reported_to_provider'
+                    ? 'Record Confirmation'
+                    : 'Report to Provider'
 
               return (
                 <li key={row.id} className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
@@ -230,9 +297,9 @@ export function ServiceDeskDashboard({
                       type="button"
                       size="sm"
                       className="min-h-10"
-                      variant={row.status === 'coordinator_reviewed' ? 'primary' : 'outline'}
+                      variant={row.status === 'draft' ? 'outline' : 'primary'}
                     >
-                      {row.status === 'draft' ? 'Resume Draft' : 'Report to Provider'}
+                      {actionLabel}
                     </Button>
                   </Link>
                 </li>
@@ -251,7 +318,6 @@ function getCoordinatorNextStep(row: ServiceRequestListRow): {
   label: string
 } {
   if (row.open_urgent_count > 0) return { label: 'Urgent' }
-  if (row.status === 'work_completed') return { label: 'Review' }
   if (row.status === 'submitted') return { label: 'Assign' }
   if (isServiceRequestOverdue(row)) return { label: 'Check SLA' }
   return { label: 'Follow-Up' }
@@ -275,7 +341,7 @@ export function ServiceCoordinatorDashboard({
   const urgentList = useServiceRequests({ urgentOnly: true, limit: 5, offset: 0 }, live && canReadService, liveRefreshMs)
   const overdueList = useServiceRequests({ overdueOnly: true, limit: 6, offset: 0 }, live && canReadService, liveRefreshMs)
   const queueList = useServiceRequests(
-    { statuses: ['submitted', 'work_completed', 'follow_up_required'], limit: 8, offset: 0 },
+    { statuses: ['submitted', 'follow_up_required'], limit: 8, offset: 0 },
     live && canReadService,
     liveRefreshMs,
   )
@@ -339,11 +405,11 @@ export function ServiceCoordinatorDashboard({
           onRetry={() => void (canMonitor ? monitor.refetch() : overdueList.refetch())}
         />
         <ActionCard
-          label="Awaiting Review"
-          accent={{ icon: ClipboardCheck, tone: "violet" }}
-          value={queues?.work_completed_count}
-          path="/services/dispatch?status=work_completed"
-          tone={(queues?.work_completed_count ?? 0) > 0 ? 'warning' : 'default'}
+          label="Follow-Up Needed"
+          accent={{ icon: Wrench, tone: "amber" }}
+          value={queues?.follow_up_required_count}
+          path="/services/dispatch?status=follow_up_required"
+          tone={(queues?.follow_up_required_count ?? 0) > 0 ? 'warning' : 'default'}
           failed={overview.isError}
           onRetry={() => void overview.refetch()}
         />
@@ -386,7 +452,7 @@ export function ServiceCoordinatorDashboard({
         ) : priorityRows.length === 0 ? (
           <EmptyState
             title="Dispatch queue is clear"
-            description="No urgent, overdue, unassigned, review-pending, or follow-up tickets right now."
+            description="No urgent, overdue, unassigned, or follow-up tickets right now."
             icon={<CheckCircle2 className="h-5 w-5" />}
           />
         ) : (
@@ -578,7 +644,7 @@ export function ServiceTechnicianDashboard({
             to="/services/my-jobs?section=awaiting_review"
             className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-canvas px-3 py-1 text-xs font-semibold text-ink hover:border-emerald"
           >
-            <span>Awaiting Review</span>
+            <span>With Service Desk</span>
             <span className="tabular-nums text-violet">{awaitingReviewCount ?? '—'}</span>
           </Link>
           <Link

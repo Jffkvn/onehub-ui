@@ -9,9 +9,13 @@ import { useToast } from '@/components/ui/Toast'
 import {
   SERVICE_URGENT_REASON_CODES,
   SERVICE_URGENT_REASON_LABELS,
+  SERVICE_URGENT_ROUTING_LABELS,
+  SERVICE_URGENT_ROUTING_TARGETS,
+  defaultUrgentRoutingTarget,
   type DispatchCandidate,
   type ServiceUrgentFlag,
   type ServiceUrgentReasonCode,
+  type ServiceUrgentRoutingTarget,
 } from '../schemas/services'
 import { extractErrorMessage, isAbortError } from '../lib/pendingOperations'
 import {
@@ -722,12 +726,16 @@ export function UrgentFlagDialog({
   const ackMutation = useAckUrgentFlag()
   const resolveMutation = useResolveUrgentFlag()
   const [reasonCode, setReasonCode] = useState<ServiceUrgentReasonCode>('safety_hazard')
+  const [routingTarget, setRoutingTarget] = useState<ServiceUrgentRoutingTarget>('dispatch')
+  const [routingCustomized, setRoutingCustomized] = useState(false)
   const [note, setNote] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
 
   useEffect(() => {
     if (open) {
       setReasonCode('safety_hazard')
+      setRoutingTarget(defaultUrgentRoutingTarget('safety_hazard'))
+      setRoutingCustomized(false)
       setNote('')
       setFormError(null)
     }
@@ -747,6 +755,7 @@ export function UrgentFlagDialog({
           serviceRequestId,
           visitId: visitId ?? null,
           reasonCode,
+          routingTarget,
           summary: note.trim(),
         })
         toast('Urgent flag raised and alerts logged', { tone: 'info' })
@@ -787,7 +796,7 @@ export function UrgentFlagDialog({
       title={title}
       description={
         mode === 'raise'
-          ? 'Alerts dispatch coordinators independently of request status. Use for safety hazards, blocked access, or severe ISP escalations.'
+          ? 'Route field or assignment problems to Dispatch, provider-side problems to Service Desk, or send to both teams when needed.'
           : flag?.summary
       }
       footer={
@@ -808,16 +817,41 @@ export function UrgentFlagDialog({
     >
       <div className="space-y-4">
         {mode === 'raise' && (
-          <FormGroup label="Reason Code" required>
-            <Select
-              value={reasonCode}
-              onValueChange={(v) => setReasonCode(v as ServiceUrgentReasonCode)}
-              options={SERVICE_URGENT_REASON_CODES.map((code) => ({
-                value: code,
-                label: SERVICE_URGENT_REASON_LABELS[code],
-              }))}
-            />
-          </FormGroup>
+          <>
+            <FormGroup label="Reason Code" required>
+              <Select
+                value={reasonCode}
+                onValueChange={(v) => {
+                  const nextReason = v as ServiceUrgentReasonCode
+                  setReasonCode(nextReason)
+                  if (!routingCustomized) {
+                    setRoutingTarget(defaultUrgentRoutingTarget(nextReason))
+                  }
+                }}
+                options={SERVICE_URGENT_REASON_CODES.map((code) => ({
+                  value: code,
+                  label: SERVICE_URGENT_REASON_LABELS[code],
+                }))}
+              />
+            </FormGroup>
+            <FormGroup
+              label="Route alert to"
+              hint="Field faults default to Dispatch; provider faults default to Service Desk. Choose both when needed."
+              required
+            >
+              <Select
+                value={routingTarget}
+                onValueChange={(v) => {
+                  setRoutingTarget(v as ServiceUrgentRoutingTarget)
+                  setRoutingCustomized(true)
+                }}
+                options={SERVICE_URGENT_ROUTING_TARGETS.map((target) => ({
+                  value: target,
+                  label: SERVICE_URGENT_ROUTING_LABELS[target],
+                }))}
+              />
+            </FormGroup>
+          </>
         )}
         <FormGroup
           label={mode === 'raise' ? 'What requires urgent attention?' : 'Action Note (Optional)'}

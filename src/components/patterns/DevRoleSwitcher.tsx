@@ -263,6 +263,9 @@ export const MOCK_ROLE_PERMISSIONS: Record<UserRole, string[]> = {
     'service_requests.report_provider',
     'service_visits.read_assigned',
     'service_evidence.read',
+    'service_alerts.read',
+    'service_alerts.ack',
+    'service_alerts.resolve',
   ],
 
   service_dispatch_backup: [

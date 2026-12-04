@@ -38,10 +38,10 @@ vi.mock('@/modules/auth/AuthProvider', () => ({
 }))
 vi.mock('@/lib/supabase/client', () => ({ getSupabaseClient: () => ({ rpc, from }) }))
 
-function mount(id?: string) {
+function mountEntry(entry: string) {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={['/inventory/requests' + (id ? '/' + id : '')]}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/inventory/requests" element={<WarehouseRequestsPage />} />
           <Route path="/inventory/requests/:requestId" element={<WarehouseRequestDetailPage />} />
@@ -49,6 +49,10 @@ function mount(id?: string) {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+}
+
+function mount(id?: string) {
+  return mountEntry('/inventory/requests' + (id ? '/' + id : ''))
 }
 
 describe('warehouse requests', () => {
@@ -206,5 +210,134 @@ describe('warehouse requests', () => {
     mount(fixtures.request)
     expect(await screen.findByText('Stock request unavailable')).toBeInTheDocument()
     expect(from).not.toHaveBeenCalled()
+  })
+
+  it('shows Ruth a unified filterable Stock Requests table ordered Pending -> Approved -> Completed, deep-links ?request=, and displays serials one per line', async () => {
+    permissions = ['inventory.read', 'inventory.issue']
+    role = 'warehouse_manager'
+    const pendingId = 'b9000000-0000-4000-8000-000000000001'
+    const approvedId = 'b9000000-0000-4000-8000-000000000002'
+    const handedOverId = 'b9000000-0000-4000-8000-000000000003'
+    const line1Id = 'b9000000-0000-4000-8000-000000000011'
+    const line2Id = 'b9000000-0000-4000-8000-000000000012'
+    const line3Id = 'b9000000-0000-4000-8000-000000000013'
+    const sn1Id = 'b9000000-0000-4000-8000-000000000021'
+    const sn2Id = 'b9000000-0000-4000-8000-000000000022'
+
+    rpc.mockImplementation((name: string) => {
+      if (name === 'rpc_list_stock_requests') {
+        return Promise.resolve({
+          error: null,
+          data: [{
+            id: fixtures.request,
+            project_name: 'Tower 4 Build',
+            requester_name: 'Project Coord',
+            requester_role: 'Coordinator',
+            status: 'fulfilled',
+            escalated_to_cfo: false,
+            total_estimated_value: 150000,
+            created_at: '2026-12-01T10:00:00+03:00',
+          }],
+        })
+      }
+      if (name === 'rpc_read_field_stock') {
+        return {
+          abortSignal: () => Promise.resolve({
+            error: null,
+            data: {
+              catalog: [],
+              router_allowance: 5,
+              requests: [
+                {
+                  id: handedOverId,
+                  warehouse_id: fixtures.warehouse,
+                  warehouse_name: 'Kampala Central',
+                  requester_name: 'Old Request Tech',
+                  status: 'handed_over',
+                  finance_value: null,
+                  created_at: '2026-12-04T09:00:00Z',
+                  approved_at: '2026-12-04T09:10:00Z',
+                  handed_over_at: '2026-12-04T09:20:00Z',
+                  lines: [{ id: line3Id, kind: 'tool', item_key: 'Splicer', name: 'Splicer', quantity: 1, serials: ['SN-HIST-99'] }],
+                },
+                {
+                  id: approvedId,
+                  warehouse_id: fixtures.warehouse,
+                  warehouse_name: 'Kampala Central',
+                  requester_name: 'Daniel Pickup',
+                  status: 'approved',
+                  finance_value: null,
+                  created_at: '2026-12-04T08:00:00Z',
+                  approved_at: '2026-12-04T08:15:00Z',
+                  handed_over_at: null,
+                  lines: [{ id: line2Id, kind: 'router', item_key: 'Huawei', name: 'Huawei HG8245H5', quantity: 2, serials: ['SN-TECH-01', 'SN-TECH-02'] }],
+                },
+                {
+                  id: pendingId,
+                  warehouse_id: fixtures.warehouse,
+                  warehouse_name: 'Kampala Central',
+                  requester_name: 'Daniel Pending',
+                  status: 'requested',
+                  finance_value: null,
+                  created_at: '2026-12-04T07:00:00Z',
+                  approved_at: null,
+                  handed_over_at: null,
+                  lines: [{ id: line1Id, kind: 'router', item_key: 'Huawei', name: 'Huawei HG8245H5', quantity: 1, serials: [] }],
+                },
+              ],
+            },
+          }),
+        } as unknown as Promise<{ data: unknown; error: null }>
+      }
+      if (name === 'rpc_find_field_stock_serials') {
+        return {
+          abortSignal: () => Promise.resolve({
+            error: null,
+            data: [{ id: sn1Id, serial_number: 'SN-PICK-01' }, { id: sn2Id, serial_number: 'SN-PICK-02' }],
+          }),
+        } as unknown as Promise<{ data: unknown; error: null }>
+      }
+      return Promise.resolve({ error: null, data: 'approved' })
+    })
+
+    mountEntry(`/inventory/requests?request=${approvedId}`)
+
+    const table = await screen.findByRole('table', { name: 'Stock Requests' })
+    const bodyRows = Array.from(table.querySelectorAll('tbody tr'))
+    // Order: Pending approval (Daniel Pending) -> Approved pickup (Daniel Pickup) -> Completed history (Old Request Tech / Tower 4 Build)
+    expect(bodyRows.map((row) => row.id)).toEqual([
+      `stock-request-row-${pendingId}`,
+      `stock-request-row-${approvedId}`,
+      `stock-request-row-${handedOverId}`,
+      `stock-request-row-${fixtures.request}`,
+    ])
+
+    // Focused ?request= card shows exact request & one-per-line serials in high-contrast <li> items
+    const focusedCard = screen.getByRole('region', { name: 'Focused stock request' })
+    expect(focusedCard).toHaveAttribute('data-focused-request-id', approvedId)
+    expect(within(focusedCard).getByText('SN-TECH-01').tagName).toBe('LI')
+    expect(within(focusedCard).getByText('SN-TECH-02').tagName).toBe('LI')
+    expect(within(focusedCard).getByRole('button', { name: 'Mark handed over' })).toBeInTheDocument()
+
+    // Filter by Completed history
+    fireEvent.change(screen.getByLabelText('Queue stage'), { target: { value: 'completed' } })
+    expect(screen.queryByText('Daniel Pending')).not.toBeInTheDocument()
+    expect(screen.getByText('Old Request Tech')).toBeInTheDocument()
+    expect(screen.getByText('Tower 4 Build')).toBeInTheDocument()
+
+    // Reset filter and open Approve and reserve for Daniel Pending (separate from Handover)
+    fireEvent.change(screen.getByLabelText('Queue stage'), { target: { value: 'all' } })
+    const pendingRow = document.getElementById(`stock-request-row-${pendingId}`)!
+    fireEvent.click(within(pendingRow).getByRole('button', { name: 'Approve and reserve' }))
+    const dialog = screen.getByRole('dialog', { name: 'Approve and reserve' })
+    expect(within(dialog).queryByRole('button', { name: 'Mark handed over' })).not.toBeInTheDocument()
+    fireEvent.change(within(dialog).getByLabelText('Search serial numbers'), { target: { value: 'SN-PICK' } })
+    fireEvent.click(await within(dialog).findByLabelText('SN-PICK-01'))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve and reserve' }))
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('rpc_manage_field_stock_request', {
+      p_id: pendingId,
+      p_action: 'approve',
+      p_selection: { [line1Id]: [sn1Id] },
+    }))
   })
 })

@@ -13,6 +13,7 @@ import {
   Home,
   Inbox,
   Key,
+  MoreHorizontal,
   Package,
   Receipt,
   Router,
@@ -63,8 +64,8 @@ const PROFILE_CANDIDATE: PhoneTabCandidate = {
 const ROLE_PHONE_MIDDLE_TABS: Partial<Record<UserRole, PhoneTabCandidate[]>> = {
   service_technician: [
     { key: 'jobs', navKey: 'service-my-jobs', label: 'Jobs', path: '/services/my-jobs', icon: Briefcase },
+    { key: 'equipment', navKey: 'my-equipment', label: 'Equipment', path: '/my/assets', icon: Package },
     { key: 'attendance', navKey: 'my-attendance', label: 'Attendance', path: '/my/attendance', icon: Clock },
-    { key: 'bike', navKey: 'service-motorbikes', label: 'Bike', path: '/services/motorbikes', icon: Bike },
   ],
   service_desk: [
     { key: 'queue', navKey: 'service-intake', label: 'Queue', path: '/services/intake', icon: Inbox },
@@ -167,11 +168,12 @@ export function getPhoneTabs(
     })
   }
 
+  const isTechnician = primaryRole === 'service_technician'
   result.push({
     key: PROFILE_CANDIDATE.key,
-    label: PROFILE_CANDIDATE.label,
+    label: isTechnician ? 'More' : PROFILE_CANDIDATE.label,
     path: PROFILE_CANDIDATE.path,
-    icon: PROFILE_CANDIDATE.icon,
+    icon: isTechnician ? MoreHorizontal : PROFILE_CANDIDATE.icon,
   })
 
   return result

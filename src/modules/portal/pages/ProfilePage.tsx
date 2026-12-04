@@ -10,6 +10,7 @@ import {
   LogOut,
   Monitor,
   Moon,
+  Router,
   SlidersHorizontal,
   Smartphone,
   Sun,
@@ -22,6 +23,7 @@ import { Avatar } from '@/components/ui/Wrappers'
 import { useToast } from '@/components/ui/Toast'
 import { MOCK_ROLE_PERMISSIONS } from '@/components/patterns/DevRoleSwitcher'
 import { getPermittedNav } from '@/config/navigation'
+import { getPhoneWorkTools } from '@/config/phoneNavigation'
 import { primaryWorkRole, roleLabels } from '@/config/modules'
 import { useThemePreference, type ThemePreference } from '@/lib/theme'
 import { useAuth } from '@/modules/auth/AuthProvider'
@@ -76,7 +78,16 @@ export function ProfilePage() {
     .filter((item) => !['my-attendance', 'my-announcements'].includes(item.key)
       && (item.key !== 'my-equipment' || activeRoles.includes('service_technician')))
 
+  const hrLinkKeys = new Set(hrLinks.map((item) => item.key))
+  const moreWorkTools = getPhoneWorkTools(activePermissions, activeRoles)
+    .filter((item) => !hrLinkKeys.has(item.key) && item.key !== 'my-profile' && item.key !== 'my-equipment')
+
   const primaryRole = primaryWorkRole(activeRoles) ?? activeRoles[0] ?? 'employee'
+  const isTechnician = primaryRole === 'service_technician' || activeRoles.includes('service_technician')
+  const showRouterFloat =
+    isTechnician &&
+    activePermissions.includes('service_visits.work_assigned') &&
+    !moreWorkTools.some((item) => item.path === '/services/my-float')
   const roleLabel = roleLabels[primaryRole] ?? primaryRole
   const displayName =
     auth.access?.profile?.displayName || auth.session?.email?.split('@')[0] || 'OneHub User'
@@ -152,7 +163,7 @@ export function ProfilePage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-5">
-      <PageHeader title="Profile" />
+      <PageHeader title={isTechnician ? 'More' : 'Profile'} />
 
       {/* Signed-in Identity */}
       <section aria-label="Account summary" className="rounded-xl border border-line bg-surface p-4 shadow-xs sm:p-5">
@@ -166,6 +177,53 @@ export function ProfilePage() {
         </div>
 
       </section>
+
+      {(moreWorkTools.length > 0 || showRouterFloat) && (
+        <section aria-labelledby="more-tools-heading" className="space-y-2.5">
+          <h2
+            id="more-tools-heading"
+            className="font-display text-sm font-bold uppercase tracking-wider text-muted"
+          >
+            {isTechnician ? 'Field & work tools' : 'Work tools'}
+          </h2>
+          <div className="divide-y divide-line rounded-xl border border-line bg-surface shadow-xs">
+            {moreWorkTools.map((item) => {
+              const Icon = item.icon
+              const label =
+                isTechnician && item.key === 'service-motorbikes' ? 'Bike' : item.label
+              return (
+                <Link
+                  key={item.key}
+                  to={item.path}
+                  className="flex min-h-12 items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-ink hover:bg-canvas/60"
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-emerald-tint text-emerald-600 dark:text-emerald">
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <span className="truncate">{label}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                </Link>
+              )
+            })}
+            {showRouterFloat && (
+              <Link
+                to="/services/my-float"
+                className="flex min-h-12 items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-ink hover:bg-canvas/60"
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-emerald-tint text-emerald-600 dark:text-emerald">
+                    <Router className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <span className="truncate">My routers &amp; returns</span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+              </Link>
+            )}
+          </div>
+        </section>
+      )}
 
       <details className="rounded-xl border border-line bg-surface px-4 shadow-xs sm:px-5">
         <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2.5 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">

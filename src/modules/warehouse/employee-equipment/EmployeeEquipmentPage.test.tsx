@@ -145,3 +145,72 @@ it('lets a technician send a router, tool and consumable together from My Equipm
     ],
   })
 })
+
+it('groups technician issued equipment by model, highlights ?request=, and enforces 5-router limit wording', async () => {
+  roleKeys = ['service_technician']
+  permissions.push('service_visits.work_assigned')
+  const depot = { warehouse_id: stockId, warehouse_name: 'Kampala Central' }
+  rpc.mockImplementation((name: string) => {
+    if (name === 'rpc_read_field_stock') {
+      return {
+        abortSignal: () => Promise.resolve({
+          error: null,
+          data: {
+            catalog: [{ ...depot, kind: 'router', item_key: 'Huawei', name: 'Huawei HG8245H5', unit: 'units', available: 8 }],
+            router_allowance: 5,
+            requests: [{
+              id: requestId,
+              warehouse_id: stockId,
+              warehouse_name: 'Kampala Central',
+              requester_name: 'Daniel',
+              status: 'approved',
+              finance_value: null,
+              created_at: '2026-12-04T08:00:00Z',
+              approved_at: '2026-12-04T08:15:00Z',
+              handed_over_at: null,
+              lines: [{ id: toolId, kind: 'router', item_key: 'Huawei', name: 'Huawei HG8245H5', quantity: 2, serials: ['HW-001', 'HW-002'] }],
+            }],
+          },
+        }),
+      }
+    }
+    return {
+      abortSignal: () => Promise.resolve({
+        error: null,
+        data: {
+          linked: true,
+          requests: [],
+          issued: [
+            { id: '71290000-0000-4000-8000-000000000091', model_name: 'Huawei HG8245H5', serial_number: 'HW-ISSUED-1', expected_return_date: null },
+            { id: '71290000-0000-4000-8000-000000000092', model_name: 'Huawei HG8245H5', serial_number: 'HW-ISSUED-2', expected_return_date: null },
+            { id: '71290000-0000-4000-8000-000000000093', model_name: 'MikroTik hAP', serial_number: 'MK-ISSUED-1', expected_return_date: '2027-01-15' },
+          ],
+          total: 0,
+        },
+      }),
+    }
+  })
+
+  render(<QueryClientProvider client={new QueryClient()}>
+    <MemoryRouter initialEntries={[`/equipment?request=${requestId}`]}>
+      <Routes>
+        <Route path="/equipment" element={<EmployeeEquipmentPage />} />
+      </Routes>
+    </MemoryRouter>
+  </QueryClientProvider>)
+
+  const assignedSection = await screen.findByRole('region', { name: 'Assigned equipment' })
+  expect(within(assignedSection).getByRole('heading', { name: 'Huawei HG8245H5' })).toBeInTheDocument()
+  expect(within(assignedSection).getByRole('heading', { name: 'MikroTik hAP' })).toBeInTheDocument()
+  expect(within(assignedSection).getByText('HW-ISSUED-1')).toBeInTheDocument()
+  expect(within(assignedSection).getByText('HW-ISSUED-2')).toBeInTheDocument()
+
+  expect(screen.getByText('Approved · Ready for pickup')).toBeInTheDocument()
+  expect(document.getElementById(`field-stock-${requestId}`)).toHaveAttribute('data-highlighted-request', 'true')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Request from warehouse' }))
+  const form = within(screen.getByRole('dialog'))
+  fireEvent.change(form.getByLabelText('Equipment'), { target: { value: JSON.stringify(['router', 'Huawei']) } })
+  fireEvent.change(form.getByLabelText('Quantity'), { target: { value: '6' } })
+  expect(form.getByRole('alert')).toHaveTextContent('You can’t request more than five routers.')
+})
