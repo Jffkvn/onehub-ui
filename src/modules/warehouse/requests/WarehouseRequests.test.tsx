@@ -404,6 +404,127 @@ describe('warehouse requests', () => {
     expect(within(focusedCard).getByText(/Old Linked Tech/i)).toBeInTheDocument()
     const table = screen.getByRole('table', { name: 'Stock Requests' })
     expect(within(table).getByText('Old Linked Tech')).toBeInTheDocument()
-    expect(rpc).toHaveBeenCalledWith('rpc_read_field_stock', { p_manage: true, p_request_id: oldLinkedId })
+    expect(rpc).toHaveBeenCalledWith('rpc_read_field_stock', {
+      p_manage: true,
+      p_request_id: oldLinkedId,
+      p_limit: 50,
+      p_offset: 0,
+    })
+  })
+
+  it('passes server-side filters/search and pages through >100 matching technician requests', async () => {
+    permissions = ['inventory.read', 'inventory.issue']
+    role = 'warehouse_manager'
+    const page1Id = 'd9000000-0000-4000-8000-000000000001'
+    const page2Id = 'd9000000-0000-4000-8000-000000000051'
+    const line1Id = 'd9000000-0000-4000-8000-000000000101'
+    const line2Id = 'd9000000-0000-4000-8000-000000000151'
+
+    rpc.mockImplementation((name: string, args?: Record<string, unknown>) => {
+      if (name === 'rpc_list_stock_requests') {
+        return Promise.resolve({ error: null, data: [] })
+      }
+      if (name === 'rpc_read_field_stock') {
+        const search = typeof args?.p_search === 'string' ? args.p_search : ''
+        const offset = typeof args?.p_offset === 'number' ? args.p_offset : 0
+        if (search === 'SN-DEEP-999') {
+          return {
+            abortSignal: () => Promise.resolve({
+              error: null,
+              data: {
+                catalog: [],
+                router_allowance: 5,
+                total_count: 1,
+                limit: 50,
+                offset: 0,
+                has_more: false,
+                pending_count: 102,
+                requests: [
+                  {
+                    id: page2Id,
+                    warehouse_id: fixtures.warehouse,
+                    warehouse_name: 'Kampala Central',
+                    requester_name: 'Deep Queue Tech',
+                    status: 'requested',
+                    finance_value: null,
+                    created_at: '2026-08-15T10:00:00Z',
+                    approved_at: null,
+                    handed_over_at: null,
+                    lines: [{ id: line2Id, kind: 'router', item_key: 'Huawei', name: 'Deep Match Router', quantity: 1, serials: ['SN-DEEP-999'] }],
+                  },
+                ],
+              },
+            }),
+          } as unknown as Promise<{ data: unknown; error: null }>
+        }
+
+        const isSecondPage = offset >= 50
+        return {
+          abortSignal: () => Promise.resolve({
+            error: null,
+            data: {
+              catalog: [],
+              router_allowance: 5,
+              total_count: 102,
+              limit: 50,
+              offset,
+              has_more: offset + 50 < 102,
+              pending_count: 102,
+              requests: isSecondPage
+                ? Array.from({ length: 50 }, (_, idx) => ({
+                    id: `d9000000-0000-4000-8000-00000000${String(idx + 51).padStart(4, '0')}`,
+                    warehouse_id: fixtures.warehouse,
+                    warehouse_name: 'Kampala Central',
+                    requester_name: idx === 0 ? 'Page Two Tech' : `Paged Tech ${idx + 51}`,
+                    status: 'requested',
+                    finance_value: null,
+                    created_at: '2026-09-01T08:00:00Z',
+                    approved_at: null,
+                    handed_over_at: null,
+                    lines: [{ id: line2Id, kind: 'router', item_key: 'Huawei', name: 'Huawei HG8245H5', quantity: 1, serials: [] }],
+                  }))
+                : Array.from({ length: 50 }, (_, idx) => ({
+                    id: idx === 0 ? page1Id : `d9000000-0000-4000-8000-00000000${String(idx + 1).padStart(4, '0')}`,
+                    warehouse_id: fixtures.warehouse,
+                    warehouse_name: 'Kampala Central',
+                    requester_name: idx === 0 ? 'Page One Tech' : `Paged Tech ${idx + 1}`,
+                    status: 'requested',
+                    finance_value: null,
+                    created_at: '2026-12-04T08:00:00Z',
+                    approved_at: null,
+                    handed_over_at: null,
+                    lines: [{ id: line1Id, kind: 'router', item_key: 'Huawei', name: 'Huawei HG8245H5', quantity: 1, serials: [] }],
+                  })),
+            },
+          }),
+        } as unknown as Promise<{ data: unknown; error: null }>
+      }
+      return Promise.resolve({ error: null, data: null })
+    })
+
+    mountEntry('/inventory/requests')
+
+    expect(await screen.findByText('Page One Tech')).toBeInTheDocument()
+    expect(screen.getByText('Showing 1–50 of 102 technician requests')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(await screen.findByText('Page Two Tech')).toBeInTheDocument()
+    expect(screen.getByText('Showing 51–100 of 102 technician requests')).toBeInTheDocument()
+    expect(rpc).toHaveBeenCalledWith('rpc_read_field_stock', {
+      p_manage: true,
+      p_limit: 50,
+      p_offset: 50,
+    })
+
+    fireEvent.change(screen.getByLabelText('Queue stage'), { target: { value: 'pending_approval' } })
+    fireEvent.change(screen.getByLabelText('Find a request'), { target: { value: 'SN-DEEP-999' } })
+    expect(await screen.findByText('Deep Queue Tech')).toBeInTheDocument()
+    expect(rpc).toHaveBeenCalledWith('rpc_read_field_stock', {
+      p_manage: true,
+      p_stage: 'pending_approval',
+      p_search: 'SN-DEEP-999',
+      p_limit: 50,
+      p_offset: 0,
+    })
   })
 })

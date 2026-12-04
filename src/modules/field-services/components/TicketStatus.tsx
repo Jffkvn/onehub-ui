@@ -37,6 +37,7 @@ export const serviceActivity: Record<string, string> = {
   assistant_contribution_logged: 'added notes or evidence to the visit',
   coordinator_approved: 'approved the completed work',
   coordinator_requested_rework: 'asked for more work',
+  customer_service_confirmed: 'recorded customer confirmation that service is working',
   reported_to_provider: 'reported the work to the provider',
   provider_confirmed: 'recorded the provider’s confirmation',
   provider_requested_revisit: 'recorded the provider’s request for another visit',
@@ -47,7 +48,7 @@ export const serviceActivity: Record<string, string> = {
 }
 
 export function TicketStatus({ ticket }: { ticket: ServiceRequestDetail }) {
-  const [status, nextAction] = stages[ticket.status]
+  const [defaultStatus, defaultNextAction] = stages[ticket.status]
   const lead = ticket.active_crew.find((member) => member.assignment_role === 'lead')
   const lastEvent = ticket.events.reduce<ServiceRequestDetail['events'][number] | undefined>(
     (latest, event) => !latest || event.occurred_at > latest.occurred_at ? event : latest,
@@ -57,6 +58,19 @@ export function TicketStatus({ ticket }: { ticket: ServiceRequestDetail }) {
     (latest, visit) => !latest || visit.visit_number > latest.visit_number ? visit : latest,
     undefined,
   )
+  const latestCompletedVisit = ticket.visits
+    .filter((visit) => visit.visit_status === 'work_completed')
+    .reduce<ServiceRequestDetail['visits'][number] | undefined>(
+      (latest, visit) => !latest || visit.visit_number > latest.visit_number ? visit : latest,
+      undefined,
+    )
+  const needsCustomerConfirmation =
+    (ticket.status === 'coordinator_reviewed' || ticket.status === 'work_completed') &&
+    latestCompletedVisit?.customer_confirmed_working === false
+  const status = needsCustomerConfirmation ? 'Awaiting customer confirmation' : defaultStatus
+  const nextAction = needsCustomerConfirmation
+    ? 'Confirm with the customer that service is working before reporting to the provider'
+    : defaultNextAction
   const followUp = ticket.status === 'follow_up_required'
     ? ticket.rework_reason || latestVisit?.follow_up_reason
     : null

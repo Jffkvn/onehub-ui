@@ -9,8 +9,8 @@ import {
   type FieldStockAction,
   type FieldStockRequest,
 } from '../employee-equipment/fieldStockApi'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { z } from 'zod'
@@ -305,6 +305,7 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
   canApprove: boolean
   assignedProjectsOnly: boolean
 }) {
+  const FIELD_PAGE_SIZE = 50
   const queryClient = useQueryClient()
   const [search] = useSearchParams()
   const focusedRequestId = search.get('request')
@@ -318,6 +319,7 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
   })
   const [statusFilter, setStatusFilter] = useState(Object.hasOwn(statuses, initialStatus) ? initialStatus : '')
   const [sourceFilter, setSourceFilter] = useState<'all' | 'technician' | 'project'>('all')
+  const [fieldPage, setFieldPage] = useState(0)
   const [selectedFieldAction, setSelectedFieldAction] = useState<{
     request: FieldStockRequest
     action: FieldStockAction
@@ -326,12 +328,15 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
   const [compose, setCompose] = useState(false)
   const initialProject = search.get('project') ?? ''
   const canManageFieldStock = canIssue || canApprove
+  const trimmedSearch = searchText.trim()
+  const hasActiveFieldFilters = stageFilter !== 'all' || Boolean(statusFilter) || Boolean(trimmedSearch)
 
   const projectQuery = useQuery({
     queryKey: [...requestKey(scope), 'queue'],
     queryFn: () => stockRequestsApi(scope).list(),
     refetchInterval: 20_000,
     refetchIntervalInBackground: false,
+    placeholderData: keepPreviousData,
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
@@ -339,23 +344,42 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
   })
   const fieldQuery = useQuery({
     enabled: scope.isAuthReady && canManageFieldStock,
-    queryKey: ['field-stock', scope.identityKey, scope.authEpoch, true, focusedRequestId ?? null],
-    queryFn: ({ signal }) => fieldStockApi(scope).read(true, signal, focusedRequestId),
+    queryKey: [
+      'field-stock',
+      scope.identityKey,
+      scope.authEpoch,
+      true,
+      focusedRequestId ?? null,
+      stageFilter,
+      statusFilter,
+      trimmedSearch,
+      fieldPage,
+    ],
+    queryFn: ({ signal }) => fieldStockApi(scope).read(true, signal, {
+      requestId: focusedRequestId,
+      stage: stageFilter !== 'all' ? stageFilter : null,
+      status: statusFilter || null,
+      search: trimmedSearch || null,
+      limit: FIELD_PAGE_SIZE,
+      offset: fieldPage * FIELD_PAGE_SIZE,
+    }),
     refetchInterval: 20_000,
     refetchIntervalInBackground: false,
+    placeholderData: keepPreviousData,
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
     retry: false,
   })
 
+  const listedFieldRequests = canManageFieldStock ? fieldQuery.data?.requests ?? [] : []
   const mergedFieldRequests = canManageFieldStock
     ? (() => {
-        const rows = fieldQuery.data?.requests ?? []
         const focused = fieldQuery.data?.focused_request
-        return focused && !rows.some((row) => row.id === focused.id)
-          ? [focused, ...rows]
-          : rows
+        if (!hasActiveFieldFilters && fieldPage === 0 && focused && !listedFieldRequests.some((row) => row.id === focused.id)) {
+          return [focused, ...listedFieldRequests]
+        }
+        return listedFieldRequests
       })()
     : []
   const isFocusedUuid = Boolean(focusedRequestId && z.string().uuid().safeParse(focusedRequestId).success)
@@ -365,7 +389,8 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
       isFocusedUuid &&
       !projectQuery.isPending &&
       !(projectQuery.data ?? []).some((row) => row.id === focusedRequestId) &&
-      !mergedFieldRequests.some((row) => row.id === focusedRequestId),
+      !mergedFieldRequests.some((row) => row.id === focusedRequestId) &&
+      fieldQuery.data?.focused_request?.id !== focusedRequestId,
     queryKey: [...requestKey(scope), 'focused', focusedRequestId],
     queryFn: () => (focusedRequestId ? stockRequestsApi(scope).list(focusedRequestId) : Promise.resolve([])),
     retry: false,
@@ -402,11 +427,12 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
     created_at: request.created_at,
     request,
   }))
-  const combined = [...fieldRows, ...projectRows].sort(
+  const tableProjectRows = fieldPage === 0 ? projectRows : []
+  const combined = [...fieldRows, ...tableProjectRows].sort(
     (a, b) => stageTierOrder[a.stage] - stageTierOrder[b.stage] || b.created_at.localeCompare(a.created_at),
   )
 
-  const needle = searchText.trim().toLowerCase()
+  const needle = trimmedSearch.toLowerCase()
   const visible = combined.filter((row) => {
     if (stageFilter !== 'all' && row.stage !== stageFilter) return false
     if (sourceFilter === 'technician' && row.kind !== 'field') return false
@@ -435,9 +461,41 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
     ].some((part) => part?.toLowerCase().includes(needle))
   })
 
-  const focusedRow = focusedRequestId
-    ? combined.find((row) => row.id === focusedRequestId) ?? null
-    : null
+  const focusedRow: UnifiedStockRow | null = (() => {
+    if (!focusedRequestId) return null
+    const fromTable = combined.find((row) => row.id === focusedRequestId)
+    if (fromTable) return fromTable
+    const focusedField = fieldQuery.data?.focused_request
+    if (focusedField && focusedField.id === focusedRequestId) {
+      return {
+        kind: 'field',
+        id: focusedField.id,
+        stage: getFieldStage(focusedField.status),
+        created_at: focusedField.created_at,
+        request: focusedField,
+      }
+    }
+    const focusedProject = focusedProjectQuery.data?.find((row) => row.id === focusedRequestId)
+    if (focusedProject) {
+      return {
+        kind: 'project',
+        id: focusedProject.id,
+        stage: getProjectStage(focusedProject.status),
+        created_at: focusedProject.created_at,
+        request: focusedProject,
+      }
+    }
+    return null
+  })()
+
+  const fieldTotalCount = fieldQuery.data?.total_count ?? listedFieldRequests.length
+  const fieldHasMore = fieldQuery.data?.has_more ?? false
+  const pageStart = listedFieldRequests.length > 0 ? fieldPage * FIELD_PAGE_SIZE + 1 : 0
+  const pageEnd = fieldPage * FIELD_PAGE_SIZE + listedFieldRequests.length
+  const showFieldPagination =
+    canManageFieldStock &&
+    sourceFilter !== 'project' &&
+    (fieldTotalCount > FIELD_PAGE_SIZE || fieldPage > 0)
 
   function refreshAll() {
     void queryClient.invalidateQueries({ queryKey: ['field-stock'] })
@@ -528,7 +586,10 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
             type="search"
             value={searchText}
             placeholder="Requester, project, item, or serial"
-            onChange={(event) => setSearchText(event.target.value)}
+            onChange={(event) => {
+              setSearchText(event.target.value)
+              setFieldPage(0)
+            }}
           />
         </label>
         <label className={fieldStyle}>
@@ -536,7 +597,10 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
           <select
             className={selectStyle}
             value={stageFilter}
-            onChange={(event) => setStageFilter(event.target.value as 'all' | QueueStage)}
+            onChange={(event) => {
+              setStageFilter(event.target.value as 'all' | QueueStage)
+              setFieldPage(0)
+            }}
           >
             <option value="all">All stages</option>
             <option value="pending_approval">Pending approval</option>
@@ -546,7 +610,14 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
         </label>
         <label className={fieldStyle}>
           <span>Status</span>
-          <select className={selectStyle} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+          <select
+            className={selectStyle}
+            value={statusFilter}
+            onChange={(event) => {
+              setStatusFilter(event.target.value)
+              setFieldPage(0)
+            }}
+          >
             <option value="">All statuses</option>
             {Object.entries(statuses).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
           </select>
@@ -557,7 +628,10 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
             <select
               className={selectStyle}
               value={sourceFilter}
-              onChange={(event) => setSourceFilter(event.target.value as 'all' | 'technician' | 'project')}
+              onChange={(event) => {
+                setSourceFilter(event.target.value as 'all' | 'technician' | 'project')
+                setFieldPage(0)
+              }}
             >
               <option value="all">All requests</option>
               <option value="technician">Technician requests</option>
@@ -700,6 +774,37 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
                 })}
               </tbody>
             </table>
+            {showFieldPagination && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-canvas/60 px-4 py-3 text-xs text-soft">
+                <span>
+                  {listedFieldRequests.length > 0
+                    ? `Showing ${pageStart}–${pageEnd} of ${fieldTotalCount} technician requests`
+                    : `${fieldTotalCount} matching technician requests`}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={fieldPage === 0}
+                    leftIcon={<ChevronLeft className="h-3.5 w-3.5" />}
+                    onClick={() => setFieldPage((prev) => Math.max(0, prev - 1))}
+                  >
+                    Previous
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={fieldQuery.isPlaceholderData || !fieldHasMore}
+                    rightIcon={<ChevronRight className="h-3.5 w-3.5" />}
+                    onClick={() => setFieldPage((prev) => prev + 1)}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <p className={card + ' text-sm text-muted'}>

@@ -65,6 +65,7 @@ import {
 import {
   AddAssistantDialog,
   CancelRequestDialog,
+  ConfirmCustomerWorkingDialog,
   DispatchCrewDialog,
   ProviderHandoffDialog,
   ServiceEvidenceThumbnail,
@@ -803,6 +804,7 @@ export function ServiceRequestDetailPage() {
 
   const [dispatchOpen, setDispatchOpen] = useState(false)
   const [addAssistantOpen, setAddAssistantOpen] = useState(false)
+  const [confirmCustomerOpen, setConfirmCustomerOpen] = useState(false)
   const [handoffMode, setHandoffMode] = useState<'report' | 'confirm' | null>(null)
   const [cancelOpen, setCancelOpen] = useState(false)
   const [refreshState, setRefreshState] = useState<'idle' | 'refreshing' | 'updated' | 'error'>('idle')
@@ -890,6 +892,22 @@ export function ServiceRequestDetailPage() {
     detail.visits.find(
       (v) => v.visit_status === 'in_progress' && v.assignment_id === detail.active_assignment_id,
     ) ?? null
+
+  const latestCompletedVisit = detail.visits
+    .filter((v) => v.visit_status === 'work_completed')
+    .reduce<ServiceVisit | null>(
+      (latest, visit) => (!latest || visit.visit_number > latest.visit_number ? visit : latest),
+      null,
+    )
+
+  const needsCustomerConfirmation =
+    (detail.status === 'coordinator_reviewed' || detail.status === 'work_completed') &&
+    latestCompletedVisit?.customer_confirmed_working === false
+
+  const canConfirmCustomerWorking =
+    canReport ||
+    canDispatch ||
+    (detail.my_assignment_role === 'lead' && hasPermission('service_visits.work_assigned'))
 
   const isSuperAdmin = roleKeys.includes('super_admin')
   const isDeskOwner = roleKeys.includes('service_desk') || ((canIntake || canReport) && !canDispatch)
@@ -1049,15 +1067,35 @@ export function ServiceRequestDetailPage() {
                 </Button>
               )}
 
-            {(detail.status === 'coordinator_reviewed' || detail.status === 'work_completed') && canReport && (
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                onClick={() => setHandoffMode('report')}
-              >
-                Report to Provider
-              </Button>
+            {(detail.status === 'coordinator_reviewed' || detail.status === 'work_completed') && (
+              <>
+                {needsCustomerConfirmation && canConfirmCustomerWorking && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setConfirmCustomerOpen(true)}
+                  >
+                    Confirm Customer Working
+                  </Button>
+                )}
+                {canReport && (
+                  <Button
+                    type="button"
+                    variant={needsCustomerConfirmation ? 'outline' : 'primary'}
+                    size="sm"
+                    disabled={needsCustomerConfirmation}
+                    title={
+                      needsCustomerConfirmation
+                        ? 'Record customer confirmation before reporting to provider.'
+                        : undefined
+                    }
+                    onClick={() => setHandoffMode('report')}
+                  >
+                    Report to Provider
+                  </Button>
+                )}
+              </>
             )}
 
             {detail.status === 'reported_to_provider' && canReport && (
@@ -1116,6 +1154,21 @@ export function ServiceRequestDetailPage() {
       </div>
 
       <TicketStatus ticket={detail} />
+
+      {needsCustomerConfirmation && (
+        <div
+          role="alert"
+          className="rounded-lg border border-amber/60 bg-amber-tint/40 p-4 text-sm text-ink space-y-1"
+        >
+          <p className="font-semibold flex items-center gap-2 text-[#92400E] dark:text-[#FCD34D]">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            Customer confirmation required before reporting to provider
+          </p>
+          <p className="text-xs text-soft">
+            This job was submitted on an earlier app version without customer confirmation. Use Confirm Customer Working above once the customer confirms service is active before reporting to {detail.provider_name}.
+          </p>
+        </div>
+      )}
 
       <PendingServiceOperationsBanner />
       <ViewerScopeNotice scope={detail.viewer_scope} />
@@ -1589,6 +1642,13 @@ export function ServiceRequestDetailPage() {
         expectedVersion={detail.version}
         candidates={candidatesQuery.data ?? []}
         existingMemberIds={detail.active_crew.map((m) => m.profile_id)}
+      />
+
+      <ConfirmCustomerWorkingDialog
+        open={confirmCustomerOpen}
+        onOpenChange={setConfirmCustomerOpen}
+        requestId={detail.id}
+        expectedVersion={detail.version}
       />
 
       {handoffMode && (

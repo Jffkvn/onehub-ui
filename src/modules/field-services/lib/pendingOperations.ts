@@ -37,6 +37,7 @@ export type PendingServiceOperationType =
   | 'service_complete_visit'
   | 'service_log_assistant_visit_contribution'
   | 'service_review_request'
+  | 'service_confirm_customer_working'
   | 'service_report_to_provider'
   | 'service_confirm_provider_handoff'
   | 'service_raise_urgent_flag'
@@ -49,6 +50,7 @@ export type PendingServiceOperation = PendingOperationRecord<PendingServiceOpera
 export const SERVICE_DEFINITE_MESSAGE_MARKERS = [
   'PROVIDER_REF_EXISTS:',
   'ASSIGNMENT_SUPERSEDED:',
+  'CUSTOMER_CONFIRMATION_REQUIRED:',
   'cannot approve its review',
   'Cannot cancel while a field visit is in progress',
   'Service request not found',
@@ -88,6 +90,8 @@ export function formatServiceOperationLabel(opType: PendingServiceOperationType)
       return 'Save Assistant Contribution'
     case 'service_review_request':
       return 'Coordinator Review Decision'
+    case 'service_confirm_customer_working':
+      return 'Record Customer Service Confirmation'
     case 'service_report_to_provider':
       return 'Report Completion to Provider'
     case 'service_confirm_provider_handoff':

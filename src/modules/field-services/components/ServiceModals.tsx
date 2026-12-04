@@ -23,6 +23,7 @@ import {
   useAddAssignmentAssistant,
   useAssignServiceRequest,
   useCancelServiceRequest,
+  useConfirmCustomerServiceWorking,
   useConfirmProviderHandoff,
   useRaiseUrgentFlag,
   useReportServiceToProvider,
@@ -458,6 +459,93 @@ export function CoordinatorReviewDialog({
                 ? 'Explain what still needs fixing or re-testing on site...'
                 : 'Optional sign-off remarks for Service Desk...'
             }
+          />
+        </FormGroup>
+        {formError && (
+          <p role="alert" className="text-xs font-medium text-rose">
+            {formError}
+          </p>
+        )}
+      </div>
+    </Dialog>
+  )
+}
+
+/* ─── Record Customer Confirmation Before Reporting ──────────────────────── */
+
+export function ConfirmCustomerWorkingDialog({
+  open,
+  onOpenChange,
+  requestId,
+  expectedVersion,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  requestId: string
+  expectedVersion: number
+}) {
+  const { toast } = useToast()
+  const confirmCustomer = useConfirmCustomerServiceWorking()
+  const [note, setNote] = useState('')
+  const [formError, setFormError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (open) {
+      setNote('')
+      setFormError(null)
+    }
+  }, [open])
+
+  const handleSubmit = async () => {
+    setFormError(null)
+    try {
+      const env = await confirmCustomer.mutateAsync({
+        id: requestId,
+        note: note.trim() || null,
+        expectedVersion,
+      })
+      toast(
+        env.replayed
+          ? 'Customer service confirmation already recorded'
+          : 'Customer confirmation recorded — ready to report to provider',
+        { tone: 'success' },
+      )
+      onOpenChange(false)
+    } catch (error) {
+      if (isAbortError(error)) return
+      setFormError(extractErrorMessage(error))
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      hasUnsavedChanges={Boolean(note.trim())}
+      title="Confirm Customer Service Working"
+      description="This visit was submitted from an earlier app version without customer confirmation. Confirm the customer verified service is working before reporting to the provider."
+      footer={
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            loading={confirmCustomer.isPending}
+            onClick={() => void handleSubmit()}
+          >
+            Confirm Customer Service Working
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        <FormGroup label="Customer Verification Note (Optional)">
+          <Textarea
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Who confirmed service is working (e.g. customer contact name / phone check)..."
           />
         </FormGroup>
         {formError && (

@@ -477,12 +477,16 @@ function createSharedBackend() {
       if (fn === 'rpc_service_complete_visit') {
         const t = tickets.find((row) => row.id === REQ_ID) ?? tickets[0]
         const checklist = (args.p_checklist as Record<string, boolean>) ?? {}
-        if (args.p_outcome === 'completed' && checklist.customer_service_confirmed !== true) {
+        if (
+          args.p_outcome === 'completed' &&
+          Object.hasOwn(checklist, 'customer_service_confirmed') &&
+          checklist.customer_service_confirmed !== true
+        ) {
           return { data: null, error: { message: 'Confirm that the customer verified service is working.' } }
         }
         const now = new Date().toISOString()
         t.checklist = checklist
-        t.customer_confirmed_working = Boolean(checklist.customer_service_confirmed)
+        t.customer_confirmed_working = checklist.customer_service_confirmed === true
         t.work_notes = typeof args.p_work_notes === 'string' ? args.p_work_notes : ''
         t.visit_status = 'work_completed'
         t.visit_version += 1
@@ -495,7 +499,9 @@ function createSharedBackend() {
             id: '88888888-8888-4888-8888-888888888801',
             recipientRole: 'service_desk',
             title: `${t.internal_code} ready to report to provider`,
-            message: `${t.site_name} finished field work with customer confirmation.`,
+            message: t.customer_confirmed_working
+              ? `${t.site_name} finished field work with customer confirmation.`
+              : `${t.site_name} completed on an earlier app version (confirm customer service status before reporting).`,
             category: 'general',
             is_read: false,
             created_at: now,
@@ -505,7 +511,9 @@ function createSharedBackend() {
             id: '88888888-8888-4888-8888-888888888802',
             recipientRole: 'dispatch',
             title: `${t.internal_code} completed in field`,
-            message: `Customer confirmed service is working; handed off to Service Desk.`,
+            message: t.customer_confirmed_working
+              ? `Customer confirmed service is working; handed off to Service Desk.`
+              : `Completed from an earlier app version; sent to Service Desk.`,
             category: 'general',
             is_read: false,
             created_at: now,
@@ -522,8 +530,39 @@ function createSharedBackend() {
           error: null,
         }
       }
+      if (fn === 'rpc_service_confirm_customer_working') {
+        const t = tickets.find((row) => row.id === args.p_id)!
+        t.customer_confirmed_working = true
+        t.checklist = { ...t.checklist, customer_service_confirmed: true }
+        t.status = 'coordinator_reviewed'
+        t.version += 1
+        return {
+          data: {
+            request_id: args.p_request_id,
+            operation_type: 'service_confirm_customer_working',
+            replayed: false,
+            result: {
+              id: t.id,
+              visit_id: VISIT_ID,
+              status: t.status,
+              customer_confirmed_working: true,
+              version: t.version,
+            },
+          },
+          error: null,
+        }
+      }
       if (fn === 'rpc_service_report_to_provider') {
         const t = tickets.find((row) => row.id === args.p_id)!
+        if (!t.customer_confirmed_working) {
+          return {
+            data: null,
+            error: {
+              code: '22023',
+              message: 'CUSTOMER_CONFIRMATION_REQUIRED: Record customer service confirmation before reporting this job to the provider.',
+            },
+          }
+        }
         const now = new Date().toISOString()
         t.status = 'reported_to_provider'
         t.reported_to_provider_at = now
@@ -1088,6 +1127,110 @@ describe('Cross-session Fixed Internet handoff, foreground sync, Refresh, and ur
     })
     await waitFor(() => {
       expect(screen.getByRole('link', { name: /Pending requests.*2/i })).toBeInTheDocument()
+    })
+  })
+
+  it('blocks Report to Provider on unconfirmed legacy completion until customer confirmation is recorded', async () => {
+    backend.handleRpc('rpc_service_complete_visit', {
+      p_request_id: REQ_ID,
+      p_outcome: 'completed',
+      p_checklist: { ont_mounted: true },
+      p_work_notes: 'Submitted from older iPhone build without customer_service_confirmed.',
+    })
+
+    const stellaQc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const stellaAuth = makeAuthValue(
+      STELLA_ID,
+      'Stella Namukasa',
+      'service_desk',
+      MOCK_ROLE_PERMISSIONS.service_desk,
+    )
+
+    render(
+      <SessionWrapper
+        auth={stellaAuth}
+        queryClient={stellaQc}
+        initialPath={`/services/requests/${REQ_ID}`}
+      />,
+    )
+
+    expect(await screen.findByText('Awaiting customer confirmation')).toBeInTheDocument()
+    expect(screen.getByText(/Customer confirmation required before reporting to provider/i)).toBeInTheDocument()
+
+    const reportBtn = screen.getByRole('button', { name: 'Report to Provider' })
+    expect(reportBtn).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Customer Working' }))
+    fireEvent.change(
+      await screen.findByPlaceholderText(/Who confirmed service is working/i),
+      { target: { value: 'Customer confirmed optical light and browsing.' } },
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Customer Service Working' }))
+
+    await waitFor(() => {
+      expect(mockRpc).toHaveBeenCalledWith(
+        'rpc_service_confirm_customer_working',
+        expect.objectContaining({ p_id: REQ_ID }),
+      )
+    })
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Report to Provider' })).not.toBeDisabled()
+    })
+    expect(screen.queryByText(/Customer confirmation required before reporting to provider/i)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Report to Provider' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Record Reported to Provider' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Record Provider Outcome' })).toBeInTheDocument()
+    })
+  })
+
+  it('refreshes Daniel open My Jobs automatically via backend service_live_signals when older Service Desk closes with zero notifications or broadcast', async () => {
+    backend.handleRpc('rpc_service_complete_visit', {
+      p_request_id: REQ_ID,
+      p_outcome: 'completed',
+      p_checklist: { ont_mounted: true, customer_service_confirmed: true },
+      p_work_notes: 'Confirmed working',
+    })
+
+    const danielQc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const danielAuth = makeAuthValue(
+      DANIEL_ID,
+      'Daniel Okello',
+      'service_technician',
+      MOCK_ROLE_PERMISSIONS.service_technician,
+    )
+
+    render(
+      <SessionWrapper
+        auth={danielAuth}
+        queryClient={danielQc}
+        initialPath="/services/my-jobs"
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /With Service Desk \(1\)/i })).toBeInTheDocument()
+    })
+    expect(screen.getByRole('button', { name: /Past Jobs \(0\)/i })).toBeInTheDocument()
+
+    // Simulate older Service Desk client reporting + closing with zero notifications and zero BroadcastChannel/broadcast messages
+    const notifCountBefore = backend.notifications.length
+    backend.handleRpc('rpc_service_report_to_provider', { p_id: REQ_ID })
+    backend.handleRpc('rpc_service_confirm_provider_handoff', { p_id: REQ_ID, p_decision: 'confirmed' })
+    expect(backend.notifications.length).toBe(notifCountBefore)
+
+    const liveSignalListener = realtimePostgresListeners.find((entry) => entry.table === 'service_live_signals')
+    expect(liveSignalListener).toBeTruthy()
+    act(() => {
+      liveSignalListener?.cb()
+    })
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /With Service Desk \(0\)/i })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Past Jobs \(1\)/i })).toBeInTheDocument()
     })
   })
 })

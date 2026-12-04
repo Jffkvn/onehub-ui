@@ -1212,6 +1212,23 @@ export function useReviewServiceRequest() {
   }))
 }
 
+export function useConfirmCustomerServiceWorking() {
+  return useIntentServiceMutation<{
+    id: string
+    note?: string | null
+    expectedVersion: number
+  }>((input) => ({
+    intentKey: `service:confirm-customer:${input.id}`,
+    operationType: 'service_confirm_customer_working',
+    rpcName: 'rpc_service_confirm_customer_working',
+    payload: {
+      p_id: input.id,
+      p_note: input.note ?? null,
+      p_expected_version: input.expectedVersion,
+    },
+  }))
+}
+
 export function useReportServiceToProvider() {
   return useIntentServiceMutation<{
     id: string

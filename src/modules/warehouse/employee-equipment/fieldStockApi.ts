@@ -22,6 +22,10 @@ const response = z.object({
   catalog: catalogItem.array(),
   requests: request.array(),
   focused_request: request.nullable().optional(),
+  total_count: z.number().int().optional(),
+  limit: z.number().int().optional(),
+  offset: z.number().int().optional(),
+  has_more: z.boolean().optional(),
   pending_count: z.number().int().optional(),
   pending_approval_count: z.number().int().optional(),
   approved_pickup_count: z.number().int().optional(),
@@ -33,6 +37,14 @@ export type FieldStockRequest = z.infer<typeof request>
 export type FieldStockAction = 'approve' | 'handover' | 'decline' | 'cancel' | 'clear_finance'
 export type DraftStockLine = Pick<WarehouseItem, 'kind' | 'item_key'> & { quantity: number }
 export type StockSerial = z.infer<typeof unit>
+export interface FieldStockReadOptions {
+  requestId?: string | null
+  stage?: 'all' | 'pending_approval' | 'approved_pickup' | 'completed' | null
+  status?: string | null
+  search?: string | null
+  limit?: number
+  offset?: number
+}
 
 export function fieldStockApi(scope: IdentityScopeRef) {
   async function call(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
@@ -52,13 +64,25 @@ export function fieldStockApi(scope: IdentityScopeRef) {
   }
 
   return {
-    async read(manage: boolean, signal: AbortSignal, requestId?: string | null) {
+    async read(
+      manage: boolean,
+      signal: AbortSignal,
+      requestOrOptions?: string | null | FieldStockReadOptions,
+    ) {
+      const options: FieldStockReadOptions = typeof requestOrOptions === 'string'
+        ? { requestId: requestOrOptions }
+        : (requestOrOptions ?? {})
       return response.parse(
         await call(
           'rpc_read_field_stock',
           {
             p_manage: manage,
-            ...(requestId ? { p_request_id: requestId } : {}),
+            ...(options.requestId ? { p_request_id: options.requestId } : {}),
+            ...(options.stage && options.stage !== 'all' ? { p_stage: options.stage } : {}),
+            ...(options.status ? { p_status: options.status } : {}),
+            ...(options.search?.trim() ? { p_search: options.search.trim() } : {}),
+            ...(options.limit !== undefined ? { p_limit: options.limit } : {}),
+            ...(options.offset !== undefined ? { p_offset: options.offset } : {}),
           },
           signal,
         ),

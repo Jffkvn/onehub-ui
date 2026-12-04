@@ -151,6 +151,11 @@ export function ForegroundSync() {
             { event: '*', schema: 'public', table: 'stock_requests' },
             () => invalidateTopic('warehouse'),
           )
+          channel.on(
+            'postgres_changes',
+            { event: 'INSERT', schema: 'public', table: 'service_live_signals' },
+            () => invalidateTopic('service'),
+          )
           if (typeof channel.subscribe === 'function') {
             channel.subscribe()
           }
