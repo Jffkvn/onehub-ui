@@ -52,7 +52,7 @@ describe('ProfilePage', () => {
       access: {
         profile: { id: 'tech-1', displayName: 'Isaac Ssemanda', status: 'active' },
         roleKeys: ['service_technician'],
-        permissionKeys: ['service_visits.read_assigned', 'training.read_self'],
+        permissionKeys: ['service_visits.read_assigned', 'training.read_self', 'equipment_requests.read_self'],
       },
       signOut,
     })
@@ -76,6 +76,9 @@ describe('ProfilePage', () => {
     expect(hr).toContainElement(screen.getByText('My Pay'))
     expect(hr).toContainElement(screen.getByText('My Training'))
     expect(screen.queryByText('My Performance')).not.toBeInTheDocument()
+    const equipment = screen.getByRole('link', { name: 'My Equipment' })
+    expect(equipment).toHaveAttribute('href', '/my/assets')
+    expect(hr).not.toContainElement(equipment)
 
     // Theme switching works in Settings
     fireEvent.click(screen.getByRole('button', { name: 'Dark' }))

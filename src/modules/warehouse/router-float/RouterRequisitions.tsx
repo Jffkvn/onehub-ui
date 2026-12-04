@@ -13,7 +13,7 @@ import {
 import { routerName } from './routerName'
 
 const panel = 'space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5'
-const selectClass = 'min-h-11 w-full rounded-lg border border-line bg-surface px-3 text-base text-ink'
+const selectClass = 'min-h-11 w-full truncate rounded-lg border border-line bg-surface px-3 text-base text-ink'
 const statuses: Record<RouterRequisition['status'], { label: string; tone: StatusPillProps['tone'] }> = {
   requested: { label: 'Awaiting approval', tone: 'warning' },
   approved: { label: 'Approved · Awaiting pickup', tone: 'info' },
@@ -127,7 +127,7 @@ export function TechnicianRouterRequests({ scope }: { scope: IdentityScopeRef })
               className={selectClass}>
               <option value="">Choose a model and warehouse</option>
               {query.data.catalog.map((item) => <option key={catalogKey(item)} value={catalogKey(item)}>
-                {routerName(item.model_name)} · {item.warehouse_name} · {item.available} available
+                {item.model_name} · {item.available} available · {item.warehouse_name}
               </option>)}
             </select>
           </FormGroup>

@@ -10,6 +10,7 @@ import { StatusPill, type StatusPillProps } from '@/components/ui/StatusPill'
 import { useProtectedIdentityScope, type IdentityScopeRef } from '@/lib/idempotency/pendingOperations'
 import { formatLocalDateLabel, getTodayIsoInZone } from '@/modules/attendance/lib/zonedTime'
 import { useAuth } from '@/modules/auth/AuthProvider'
+import { TechnicianRouterRequests } from '@/modules/warehouse/router-float/RouterRequisitions'
 import { employeeEquipmentApi, employeeEquipmentPageSize, type EmployeeEquipmentRequest } from './api'
 
 const field = 'flex flex-col gap-1.5 text-sm font-medium text-ink'
@@ -150,12 +151,14 @@ function EquipmentActionDialog({ action, scope, onClose, onSaved }: {
 export default function EmployeeEquipmentPage({ manage = false }: { manage?: boolean }) {
   const auth = useAuth()
   const scope = useProtectedIdentityScope(auth)
+  const permissions = auth.access?.permissionKeys
   return <EmployeeEquipmentWorkspace key={[scope.identityKey, scope.authEpoch, manage].join(':')}
-    manage={manage} scope={scope} canPrepare={auth.access?.permissionKeys.includes('inventory.issue') ?? false} />
+    manage={manage} scope={scope} canPrepare={permissions?.includes('inventory.issue') ?? false}
+    canRequestRouters={!manage && (permissions?.includes('service_visits.work_assigned') ?? false)} />
 }
 
-function EmployeeEquipmentWorkspace({ manage, scope, canPrepare }: {
-  manage: boolean; scope: IdentityScopeRef; canPrepare: boolean
+function EmployeeEquipmentWorkspace({ manage, scope, canPrepare, canRequestRouters }: {
+  manage: boolean; scope: IdentityScopeRef; canPrepare: boolean; canRequestRouters: boolean
 }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -190,11 +193,19 @@ function EmployeeEquipmentWorkspace({ manage, scope, canPrepare }: {
     if (stockId) void navigate('/inventory/requests/' + stockId)
   }
 
+  const toolRequestButton = !manage && query.data?.linked ? (
+    <Button variant={canRequestRouters ? 'outline' : 'primary'} onClick={() => setAction({ kind: 'submit' })}>
+      {canRequestRouters ? 'Request a tool' : 'New equipment request'}
+    </Button>
+  ) : undefined
+
   return <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6 lg:p-8">
     <PageHeader title={manage ? 'Employee equipment requests' : 'My Equipment'}
       eyebrow={manage ? 'Inventory' : 'My Workspace'}
-      subtitle={manage ? 'Review staff requests and prepare them for warehouse approval.' : 'Request a tool or check what is issued to you.'}
-      actions={!manage && query.data?.linked ? <Button onClick={() => setAction({ kind: 'submit' })}>New equipment request</Button> : undefined} />
+      subtitle={manage ? 'Review staff requests and prepare them for warehouse approval.'
+        : canRequestRouters ? undefined : 'Request a tool or check what is issued to you.'}
+      actions={canRequestRouters ? undefined : toolRequestButton} />
+    {canRequestRouters && scope.isAuthReady && scope.identityKey && <TechnicianRouterRequests scope={scope} />}
     {requestId && <Link className="text-sm font-medium text-emerald-600 hover:underline" to="/inventory/employee-requests">All employee equipment requests</Link>}
     {notice && <p role="status" className="text-sm text-soft">{notice}</p>}
     {error && <p role="alert" className="text-sm text-soft">{error}</p>}
@@ -203,17 +214,21 @@ function EmployeeEquipmentWorkspace({ manage, scope, canPrepare }: {
       <p>{query.error.message}</p><Button variant="outline" onClick={() => void query.refetch()}>Retry</Button>
     </div>}
     {!manage && query.data && !query.data.linked && <p className={panel}>Ask HR to link your account to your employee record.</p>}
-    {!manage && query.data?.linked && <section className={panel} aria-label="Assigned equipment">
-      <h2 className="font-semibold text-ink">Assigned equipment</h2>
+    {!manage && query.data?.linked && <section className={panel} aria-labelledby="assigned-equipment">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="assigned-equipment" className="font-semibold text-ink">{canRequestRouters ? 'Assigned tools' : 'Assigned equipment'}</h2>
+        {canRequestRouters && toolRequestButton}
+      </div>
       {query.data.issued.length ? <ul className="divide-y divide-line">
         {query.data.issued.map((item) => <li key={item.id} className="py-2 text-sm">
           <p className="font-medium">{item.model_name}</p>
           <p className="text-soft">{item.serial_number}{item.expected_return_date && ' · Return by ' + formatLocalDateLabel(item.expected_return_date)}</p>
         </li>)}
-      </ul> : <p className="text-sm text-muted">You have no equipment on issue.</p>}
+      </ul> : <p className="text-sm text-muted">{canRequestRouters ? 'No tools issued to you.' : 'You have no equipment on issue.'}</p>}
     </section>}
-    {query.data && (manage || query.data.linked) && <section className="space-y-3" aria-label="Equipment requests">
-      {!query.data.requests.length && <p className={panel}>{requestId ? 'This equipment request is unavailable.' : 'No equipment requests on this page.'}</p>}
+    {query.data && (manage || query.data.linked) && <section className="space-y-3" aria-label={canRequestRouters ? 'Tool requests' : 'Equipment requests'}>
+      {!query.data.requests.length && <p className={panel}>{requestId ? 'This equipment request is unavailable.'
+        : canRequestRouters ? 'No tool requests on this page.' : 'No equipment requests on this page.'}</p>}
       {query.data.requests.map((request) => {
         const status = statusDetails[request.status]
         const canReview = manage && !request.own_request && ['pending', 'awaiting_approval'].includes(request.status)
