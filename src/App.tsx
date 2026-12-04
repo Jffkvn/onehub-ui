@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ToastProvider } from '@/components/ui/Toast'
 import { AuthProvider } from '@/modules/auth/AuthProvider'
 import { AppRouter } from '@/app/router'
+import { AppUpdatePrompt } from '@/app/AppUpdatePrompt'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -20,6 +21,7 @@ export default function App() {
         <ToastProvider>
           <BrowserRouter>
             <AppRouter />
+            {import.meta.env.PROD && <AppUpdatePrompt currentVersion={__ONEHUB_BUILD_VERSION__} />}
           </BrowserRouter>
         </ToastProvider>
       </AuthProvider>

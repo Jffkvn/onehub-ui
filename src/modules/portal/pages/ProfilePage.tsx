@@ -71,10 +71,8 @@ export function ProfilePage() {
     ? MOCK_ROLE_PERMISSIONS[previewRole]
     : auth.access?.permissionKeys ?? []
 
-  const selfServiceLinks = getPermittedNav(activePermissions, activeRoles)
+  const hrLinks = getPermittedNav(activePermissions, activeRoles)
     .flatMap((group) => group.section === 'My Self-Service' ? group.items : [])
-  const equipmentLink = selfServiceLinks.find((item) => item.key === 'my-equipment')
-  const hrLinks = selfServiceLinks
     .filter((item) => !['my-attendance', 'my-announcements', 'my-equipment'].includes(item.key))
 
   const primaryRole = primaryWorkRole(activeRoles) ?? activeRoles[0] ?? 'employee'
@@ -167,15 +165,6 @@ export function ProfilePage() {
         </div>
 
       </section>
-
-      {equipmentLink && (
-        <Link to={equipmentLink.path}
-          className="flex min-h-12 items-center gap-2.5 rounded-xl border border-line bg-surface px-4 text-sm font-semibold text-ink shadow-xs hover:bg-canvas/60 sm:px-5">
-          <span aria-hidden="true"><equipmentLink.icon className="h-4 w-4 text-emerald-600 dark:text-emerald" /></span>
-          <span className="flex-1">{equipmentLink.label}</span>
-          <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
-        </Link>
-      )}
 
       <details className="rounded-xl border border-line bg-surface px-4 shadow-xs sm:px-5">
         <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2.5 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
