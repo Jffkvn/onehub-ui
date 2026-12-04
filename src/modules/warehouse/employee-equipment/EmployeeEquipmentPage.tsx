@@ -1,3 +1,4 @@
+import { FieldStockRequests } from './FieldStockRequests'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -150,12 +151,14 @@ function EquipmentActionDialog({ action, scope, onClose, onSaved }: {
 export default function EmployeeEquipmentPage({ manage = false }: { manage?: boolean }) {
   const auth = useAuth()
   const scope = useProtectedIdentityScope(auth)
+  const fieldTechnician = !manage && auth.access?.roleKeys?.includes('service_technician')
+    && auth.access.permissionKeys.includes('service_visits.work_assigned')
   return <EmployeeEquipmentWorkspace key={[scope.identityKey, scope.authEpoch, manage].join(':')}
-    manage={manage} scope={scope} canPrepare={auth.access?.permissionKeys.includes('inventory.issue') ?? false} />
+    manage={manage} scope={scope} fieldTechnician={Boolean(fieldTechnician)} canPrepare={auth.access?.permissionKeys.includes('inventory.issue') ?? false} />
 }
 
-function EmployeeEquipmentWorkspace({ manage, scope, canPrepare }: {
-  manage: boolean; scope: IdentityScopeRef; canPrepare: boolean
+function EmployeeEquipmentWorkspace({ manage, scope, canPrepare, fieldTechnician }: {
+  manage: boolean; scope: IdentityScopeRef; canPrepare: boolean; fieldTechnician: boolean
 }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -193,8 +196,9 @@ function EmployeeEquipmentWorkspace({ manage, scope, canPrepare }: {
   return <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6 lg:p-8">
     <PageHeader title={manage ? 'Employee equipment requests' : 'My Equipment'}
       eyebrow={manage ? 'Inventory' : 'My Workspace'}
-      subtitle={manage ? 'Review staff requests and prepare them for warehouse approval.' : 'Request a tool or check what is issued to you.'}
-      actions={!manage && query.data?.linked ? <Button onClick={() => setAction({ kind: 'submit' })}>New equipment request</Button> : undefined} />
+      subtitle={manage ? 'Review staff requests and prepare them for warehouse approval.' : fieldTechnician ? undefined : 'Request a tool or check what is issued to you.'}
+      actions={!manage && !fieldTechnician && query.data?.linked ? <Button onClick={() => setAction({ kind: 'submit' })}>New equipment request</Button> : undefined} />
+    {fieldTechnician && <FieldStockRequests scope={scope} />}
     {requestId && <Link className="text-sm font-medium text-emerald-600 hover:underline" to="/inventory/employee-requests">All employee equipment requests</Link>}
     {notice && <p role="status" className="text-sm text-soft">{notice}</p>}
     {error && <p role="alert" className="text-sm text-soft">{error}</p>}
@@ -213,7 +217,7 @@ function EmployeeEquipmentWorkspace({ manage, scope, canPrepare }: {
       </ul> : <p className="text-sm text-muted">You have no equipment on issue.</p>}
     </section>}
     {query.data && (manage || query.data.linked) && <section className="space-y-3" aria-label="Equipment requests">
-      {!query.data.requests.length && <p className={panel}>{requestId ? 'This equipment request is unavailable.' : 'No equipment requests on this page.'}</p>}
+      {!fieldTechnician && !query.data.requests.length && <p className={panel}>{requestId ? 'This equipment request is unavailable.' : 'No equipment requests on this page.'}</p>}
       {query.data.requests.map((request) => {
         const status = statusDetails[request.status]
         const canReview = manage && !request.own_request && ['pending', 'awaiting_approval'].includes(request.status)

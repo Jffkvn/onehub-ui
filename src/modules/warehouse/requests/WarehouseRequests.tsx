@@ -1,3 +1,4 @@
+import { FieldStockRequests } from '../employee-equipment/FieldStockRequests'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, Package, Plus, Trash2 } from 'lucide-react'
 import { useId, useState, type FormEvent } from 'react'
@@ -230,9 +231,11 @@ function RequestComposer({ scope, assignedProjectsOnly, initialProject, onClose 
   )
 }
 
-function RequestQueue({ scope, canRequest, assignedProjectsOnly }: {
+function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProjectsOnly }: {
   scope: IdentityScopeRef
   canRequest: boolean
+  canIssue: boolean
+  canApprove: boolean
   assignedProjectsOnly: boolean
 }) {
   const [search] = useSearchParams()
@@ -255,6 +258,7 @@ function RequestQueue({ scope, canRequest, assignedProjectsOnly }: {
       <PageHeader title="Stock requests" actions={canRequest && (
         <Button leftIcon={<Plus size={16} />} onClick={() => setCompose(true)}>New stock request</Button>
       )} />
+      {(canIssue || canApprove) && <FieldStockRequests scope={scope} manage canIssue={canIssue} canApprove={canApprove} />}
       <div className={card + ' grid gap-3 sm:grid-cols-2'}>
         <label className={fieldStyle}>
           <span>Find a request</span>

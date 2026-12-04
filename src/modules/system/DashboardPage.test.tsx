@@ -627,7 +627,7 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
     renderDashboard()
 
     await waitFor(() => {
-      expect(screen.getByRole('link', { name: /Ready to Install.*3/i })).toHaveAttribute('href', '/services/my-float')
+      expect(screen.getByRole('link', { name: /My Equipment.*Ready to Install.*3/i })).toHaveAttribute('href', '/my/assets')
     })
     expect(screen.getByRole('link', { name: /My Active Jobs.*1/i })).toHaveAttribute(
       'href',

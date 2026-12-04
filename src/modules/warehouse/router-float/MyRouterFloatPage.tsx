@@ -87,6 +87,7 @@ function FaultyDialog({
 export function MyRouterFloatPage() {
   const auth = useAuth()
   const scope = useProtectedIdentityScope(auth)
+  const fieldTechnician = auth.access?.roleKeys?.includes('service_technician')
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const [faultyTarget, setFaultyTarget] = useState<MyFloatItem | null>(null)
@@ -137,19 +138,19 @@ export function MyRouterFloatPage() {
     <main className="mx-auto max-w-4xl space-y-6">
       <PageHeader
         eyebrow="Service Ops"
-        title="My Router Float"
-        subtitle="Request routers, check pickup status, and manage your five-router float."
+        title={fieldTechnician ? 'Issued routers' : 'My Router Float'}
+        subtitle={fieldTechnician ? undefined : 'Request routers, check pickup status, and manage your five-router float.'}
         actions={
-          <Link to="/services/my-jobs">
+          <Link to={fieldTechnician ? '/my/assets' : '/services/my-jobs'}>
             <Button type="button" variant="outline" size="sm" leftIcon={<Wrench className="h-4 w-4" />}>
-              Open My Service Jobs
+              {fieldTechnician ? 'Back to My Equipment' : 'Open My Service Jobs'}
             </Button>
           </Link>
         }
       />
 
       {auth.access?.permissionKeys.includes('service_visits.work_assigned') && (
-        <TechnicianRouterRequests key={scope.identityKey} scope={scope} />
+        <TechnicianRouterRequests key={scope.identityKey} scope={scope} historyOnly={fieldTechnician} />
       )}
 
       {floatQuery.isPending ? (

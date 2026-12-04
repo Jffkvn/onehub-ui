@@ -3,7 +3,7 @@ import { getPhoneTabs, getPhoneWorkTools, resolvePhoneChrome } from './phoneNavi
 import { MOCK_ROLE_PERMISSIONS } from '@/components/patterns/DevRoleSwitcher'
 
 describe('phoneNavigation', () => {
-  it('gives technicians Home · Jobs · Attendance · Bike · Profile and keeps Router Float in Work tools', () => {
+  it('gives technicians Home · Jobs · Attendance · Bike · Profile and keeps requests in My Equipment', () => {
     const perms = MOCK_ROLE_PERMISSIONS.service_technician
     const tabs = getPhoneTabs(perms, ['service_technician'])
 
@@ -16,7 +16,8 @@ describe('phoneNavigation', () => {
     ])
 
     const workTools = getPhoneWorkTools(perms, ['service_technician'])
-    expect(workTools[0]?.path).toBe('/services/my-float')
+    expect(workTools.map(({ path }) => path)).toContain('/my/assets')
+    expect(workTools.map(({ path }) => path)).not.toContain('/services/my-float')
     expect(workTools.some((item) => item.path === '/services/my-jobs')).toBe(false)
     expect(workTools.some((item) => item.path === '/my/attendance')).toBe(false)
     expect(workTools.some((item) => item.path === '/services/motorbikes')).toBe(false)

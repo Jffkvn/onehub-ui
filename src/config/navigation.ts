@@ -552,6 +552,9 @@ export function isItemPermitted(
   permissionKeys: readonly string[],
   roleKeys?: readonly UserRole[],
 ): boolean {
+  if (item.key === 'my-router-float' && roleKeys?.includes('service_technician')) {
+    return false
+  }
   if (item.disallowMonitorOnly && isMonitorOnlyAccount(roleKeys)) {
     return false
   }

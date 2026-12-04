@@ -48,7 +48,10 @@ export function WorkToolsSection({
   const hasFloatIssue = Boolean(routerFloat && (routerFloat.faulty_count > 0 || routerFloat.pending_count > 0))
   const floatTone = routerFloat && routerFloat.faulty_count > 0 ? 'danger' : routerFloat && routerFloat.pending_count > 0 ? 'warning' : undefined
 
-  const linkTools = tools.filter((item) => !(routerFloat && item.path === '/services/my-float'))
+  const isTechnician = roleKeys.includes('service_technician')
+  const linkTools = tools.filter((item) => !(routerFloat && (
+    item.path === '/services/my-float' || (isTechnician && item.path === '/my/assets')
+  )))
   const hasOverflow = linkTools.length > INITIAL_WORK_TOOLS_LIMIT
   const visibleTools = hasOverflow && !expanded ? linkTools.slice(0, INITIAL_WORK_TOOLS_LIMIT) : linkTools
   const hiddenCount = linkTools.length - INITIAL_WORK_TOOLS_LIMIT
@@ -70,7 +73,7 @@ export function WorkToolsSection({
           )}
         >
           <Link
-            to="/services/my-float"
+            to={isTechnician ? '/my/assets' : '/services/my-float'}
             className="group flex min-w-0 flex-1 items-center justify-between gap-3 rounded focus-visible:outline-2 focus-visible:outline-emerald"
           >
             <div className="flex min-w-0 items-start gap-3">
@@ -80,7 +83,7 @@ export function WorkToolsSection({
               />
               <div className="min-w-0">
                 <p className="font-display text-base font-semibold text-ink">
-                  My Router Float · Ready to Install{' '}
+                  {isTechnician ? 'My Equipment' : 'My Router Float'} · Ready to Install{' '}
                   <span className="tabular-nums">{routerFloat.confirmed_count}</span>
                 </p>
                 <p className="mt-0.5 text-sm text-soft tabular-nums">

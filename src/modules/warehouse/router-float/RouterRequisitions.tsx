@@ -77,7 +77,7 @@ function catalogKey(item: RouterRequisitions['catalog'][number]) {
   return item.warehouse_id + ':' + item.model_name
 }
 
-export function TechnicianRouterRequests({ scope }: { scope: IdentityScopeRef }) {
+export function TechnicianRouterRequests({ scope, historyOnly = false }: { scope: IdentityScopeRef; historyOnly?: boolean }) {
   const query = useRequests(scope, false)
   const client = useQueryClient()
   const { toast } = useToast()
@@ -109,11 +109,14 @@ export function TechnicianRouterRequests({ scope }: { scope: IdentityScopeRef })
     send.mutate({ id: requestId, warehouseId: selected.warehouse_id, model: selected.model_name, quantity: count })
   }
 
+  if (historyOnly && !query.data?.requests.length) return null
+
   return <section aria-label="Router requests" className={panel}>
-    <h2 className="font-display text-lg font-semibold text-ink">Request routers</h2>
+    <h2 className="font-display text-lg font-semibold text-ink">{historyOnly ? 'Previous router requests' : 'Request routers'}</h2>
     {query.isPending && <p role="status" className="text-sm text-soft">Checking warehouse stock…</p>}
     {query.isError && <RequestError error={query.error} retry={() => void query.refetch()} />}
     {query.data && <>
+      {!historyOnly && <>
       <p className="text-sm text-soft">
         {remaining ? `You can request ${remaining} more under the five-router allowance.` : 'All five slots are in use or requested.'}
       </p>
@@ -149,6 +152,7 @@ export function TechnicianRouterRequests({ scope }: { scope: IdentityScopeRef })
         </p>
       )}
       {send.isError && !isAbortError(send.error) && <div role="alert"><FieldError>{extractErrorMessage(send.error)}</FieldError></div>}
+      </>}
       {query.data.requests.length > 0 && <div className="space-y-2">
         <h3 className="text-sm font-semibold text-ink">My requests</h3>
         {query.data.requests.map((request) => <article key={request.id} className="space-y-2 rounded-lg border border-line p-3">

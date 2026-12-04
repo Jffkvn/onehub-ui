@@ -624,7 +624,7 @@ describe('Batch 7F workspace routes', () => {
 
   it.each([
     { roles: ['warehouse_manager'], grants: ['inventory.issue'], visible: ['Router Float'], hidden: ['My Router Float'] },
-    { roles: ['service_technician'], grants: ['service_visits.work_assigned'], visible: ['My Router Float'], hidden: ['Router Float'] },
+    { roles: ['service_technician'], grants: ['service_visits.work_assigned', 'equipment_requests.read_self'], visible: [], hidden: ['Router Float', 'My Router Float'] },
     { roles: ['coordinator'], grants: [], visible: [], hidden: ['Router Float', 'My Router Float'] },
   ] satisfies { roles: UserRole[]; grants: string[]; visible: string[]; hidden: string[] }[])(
     'shows only permitted Router Float links on the dashboard for $roles',

@@ -73,7 +73,8 @@ export function ProfilePage() {
 
   const hrLinks = getPermittedNav(activePermissions, activeRoles)
     .flatMap((group) => group.section === 'My Self-Service' ? group.items : [])
-    .filter((item) => !['my-attendance', 'my-announcements', 'my-equipment'].includes(item.key))
+    .filter((item) => !['my-attendance', 'my-announcements'].includes(item.key)
+      && (item.key !== 'my-equipment' || activeRoles.includes('service_technician')))
 
   const primaryRole = primaryWorkRole(activeRoles) ?? activeRoles[0] ?? 'employee'
   const roleLabel = roleLabels[primaryRole] ?? primaryRole

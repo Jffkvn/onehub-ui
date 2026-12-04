@@ -226,7 +226,6 @@ describe('Navigation Config & Permissions Gating', () => {
     expect(techNav[1].items.map((i) => i.path)).toEqual([
       '/services/my-jobs',
       '/services/motorbikes',
-      '/services/my-float',
       '/services',
     ])
     expect(techNav[2].defaultCollapsed).toBe(true)
@@ -359,7 +358,7 @@ describe('Navigation Config & Permissions Gating', () => {
     )
       .flatMap((s) => s.items)
       .map((i) => i.path)
-    expect(techPaths).toContain('/services/my-float')
+    expect(techPaths).not.toContain('/services/my-float')
     expect(techPaths).not.toContain('/inventory/router-float')
 
     const towerCoordPaths = getPermittedNav(

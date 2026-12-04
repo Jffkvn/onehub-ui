@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -12,11 +12,12 @@ const toolId = '71290000-0000-4000-8000-000000000023'
 const stockId = '71290000-0000-4000-8000-000000000041'
 const { rpc, storageFrom, from } = vi.hoisted(() => ({ rpc: vi.fn(), storageFrom: vi.fn(), from: vi.fn() }))
 let permissions: string[]
+let roleKeys: string[]
 vi.mock('@/lib/supabase/client', () => ({ getSupabaseClient: () => ({ rpc, from, storage: { from: storageFrom } }) }))
 vi.mock('@/modules/auth/AuthProvider', () => ({
   useAuth: () => ({
     status: 'authenticated', authEpoch: 1, session: { userId: actor },
-    access: { permissionKeys: permissions },
+    access: { permissionKeys: permissions, roleKeys },
   }),
 }))
 
@@ -41,6 +42,7 @@ function mount(manage = false) {
 beforeEach(() => {
   resetProtectedSessionRegistryForTest()
   permissions = ['equipment_requests.read_self']
+  roleKeys = []
   rpc.mockReset()
   from.mockReset()
   storageFrom.mockReset()
@@ -97,5 +99,49 @@ it('hands warehouse staff off to the existing stock request for approval and iss
   await screen.findByRole('heading', { name: 'Existing stock request details' })
   expect(rpc).toHaveBeenCalledWith('rpc_prepare_employee_equipment_request', {
     p_request_id: requestId, p_expected_version: 3, p_equipment_asset_id: toolId, p_return_by: '2099-01-01',
+  })
+})
+
+
+it('lets a technician send a router, tool and consumable together from My Equipment', async () => {
+  roleKeys = ['service_technician']
+  permissions.push('service_visits.work_assigned')
+  const depot = { warehouse_id: stockId, warehouse_name: 'HQ Warehouse' }
+  const catalog = [
+    { ...depot, kind: 'router', item_key: 'Fiber router', name: 'Fiber router', unit: 'units', available: 2 },
+    { ...depot, kind: 'tool', item_key: 'Drill', name: 'Drill', unit: 'units', available: 3 },
+    { ...depot, kind: 'material', item_key: toolId, name: 'Cable ties', unit: 'packs', available: 12 },
+  ]
+  rpc.mockImplementation((name: string) => {
+    if (name === 'rpc_read_field_stock') return { abortSignal: () => Promise.resolve({
+      error: null, data: { catalog, requests: [], router_allowance: 5 },
+    }) }
+    if (name === 'rpc_submit_field_stock_request') return Promise.resolve({ error: null, data: requestId })
+    return { abortSignal: () => Promise.resolve({ error: null, data: { linked: true, requests: [], issued: [], total: 0 } }) }
+  })
+
+  mount()
+  const requestButton = screen.getByRole('button', { name: 'Request from warehouse' })
+  await waitFor(() => expect(requestButton).toBeEnabled())
+  fireEvent.click(requestButton)
+  const form = within(screen.getByRole('dialog'))
+  expect(form.queryByLabelText('Category')).not.toBeInTheDocument()
+  const item = form.getByLabelText('Equipment')
+  fireEvent.change(item, { target: { value: JSON.stringify(['router', 'Fiber router']) } })
+  fireEvent.change(form.getByLabelText('Quantity'), { target: { value: '3' } })
+  expect(form.getByRole('alert')).toHaveTextContent('Only 2 available')
+  fireEvent.change(form.getByLabelText('Quantity'), { target: { value: '2' } })
+  fireEvent.click(form.getByRole('button', { name: 'Add item' }))
+  fireEvent.change(item, { target: { value: JSON.stringify(['tool', 'Drill']) } })
+  fireEvent.click(form.getByRole('button', { name: 'Add item' }))
+  fireEvent.change(item, { target: { value: JSON.stringify(['material', toolId]) } })
+  fireEvent.click(form.getByRole('button', { name: 'Send request' }))
+  await screen.findByText('Request sent to the warehouse.')
+  expect(rpc).toHaveBeenCalledWith('rpc_submit_field_stock_request', {
+    p_id: requestId, p_warehouse_id: stockId, p_lines: [
+      { kind: 'router', item_key: 'Fiber router', quantity: 2 },
+      { kind: 'tool', item_key: 'Drill', quantity: 1 },
+      { kind: 'material', item_key: toolId, quantity: 1 },
+    ],
   })
 })
