@@ -1,10 +1,10 @@
 import { createContext, useContext, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ForegroundSync } from '@/app/ForegroundSync'
+import { emitCrossSessionSync, ForegroundSync } from '@/app/ForegroundSync'
 import { MOCK_ROLE_PERMISSIONS } from '@/components/patterns/DevRoleSwitcher'
 import { ToastProvider } from '@/components/ui/Toast'
 import { resetProtectedSessionRegistryForTest } from '@/lib/idempotency/pendingOperations'
@@ -46,8 +46,9 @@ interface TestAuthValue {
 }
 
 const SessionAuthContext = createContext<TestAuthValue | null>(null)
-const { mockRpc } = vi.hoisted(() => ({
+const { mockRpc, realtimePostgresListeners } = vi.hoisted(() => ({
   mockRpc: vi.fn<(fn: string, args?: Record<string, unknown>) => Promise<unknown>>(),
+  realtimePostgresListeners: [] as Array<{ event: string; schema: string; table: string; cb: () => void }>,
 }))
 
 vi.mock('@/modules/auth/AuthProvider', () => ({
@@ -61,6 +62,30 @@ vi.mock('@/modules/auth/AuthProvider', () => ({
 vi.mock('@/lib/supabase/client', () => ({
   getSupabaseClient: () => ({
     rpc: (fn: string, args?: Record<string, unknown>) => mockRpc(fn, args),
+    channel: () => {
+      const chan = {
+        on: (
+          type: string,
+          filter: { event?: string; schema?: string; table?: string },
+          cb: () => void,
+        ) => {
+          if (type === 'postgres_changes' && filter.table) {
+            realtimePostgresListeners.push({
+              event: filter.event ?? '*',
+              schema: filter.schema ?? 'public',
+              table: filter.table,
+              cb,
+            })
+          }
+          return chan
+        },
+        send: vi.fn().mockResolvedValue('ok'),
+        subscribe: () => chan,
+        unsubscribe: vi.fn().mockResolvedValue('ok'),
+      }
+      return chan
+    },
+    removeChannel: vi.fn().mockResolvedValue('ok'),
     from: () => {
       const chain = {
         select: () => chain,
@@ -733,6 +758,7 @@ describe('Cross-session Fixed Internet handoff, foreground sync, Refresh, and ur
     window.localStorage.clear()
     resetProtectedSessionRegistryForTest()
     backend = createSharedBackend()
+    realtimePostgresListeners.length = 0
     mockRpc.mockReset()
     mockRpc.mockImplementation((fn: string, args?: Record<string, unknown>) => Promise.resolve(backend.handleRpc(fn, args)))
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
@@ -772,6 +798,10 @@ describe('Cross-session Fixed Internet handoff, foreground sync, Refresh, and ur
     fireEvent.click(within(danielEl).getByRole('checkbox', { name: /Customer confirmed service is working/i }))
     fireEvent.click(within(danielEl).getByRole('button', { name: /Complete Work/i }))
     await within(danielEl).findByText('Ready to report to provider')
+    const completeVisitCall = mockRpc.mock.calls.find(([fn]) => fn === 'rpc_service_complete_visit')
+    expect(completeVisitCall?.[1]?.p_checklist).toEqual(
+      expect.objectContaining({ customer_service_confirmed: true }),
+    )
 
     // Refresh button: verifies failure -> Retry -> Updated states
     backend.setFailNextDetail(true)
@@ -781,10 +811,7 @@ describe('Cross-session Fixed Internet handoff, foreground sync, Refresh, and ur
     fireEvent.click(within(danielEl).getByRole('button', { name: 'Retry' }))
     expect(await within(danielEl).findByText('Updated')).toBeInTheDocument()
 
-    // Simulate returning Stella & Dispatch sessions to foreground -> Stella's open dashboard updates live without manual reload
-    fireEvent(document, new Event('visibilitychange'))
-    window.dispatchEvent(new Event('focus'))
-
+    // Without firing visibilitychange/focus, open Stella & Dispatch sessions sync automatically via live BroadcastChannel push
     await waitFor(() => {
       expect(within(stellaEl).getByRole('link', { name: /Ready to report.*1/i })).toBeInTheDocument()
     })
@@ -815,8 +842,7 @@ describe('Cross-session Fixed Internet handoff, foreground sync, Refresh, and ur
       expect(within(stellaEl).getByRole('button', { name: 'Record Provider Outcome' })).toBeInTheDocument()
     })
 
-    // Foreground refresh on Daniel shows "awaiting confirmation from Roke Telkom"
-    window.dispatchEvent(new Event('focus'))
+    // Open Daniel My Jobs refreshes automatically to "awaiting confirmation from Roke Telkom" without manual focus
     await waitFor(() => {
       expect(within(danielEl).getByText('Next action: Service Desk awaiting confirmation from Roke Telkom')).toBeInTheDocument()
     })
@@ -826,8 +852,7 @@ describe('Cross-session Fixed Internet handoff, foreground sync, Refresh, and ur
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm Provider Closure' }))
     await within(stellaEl).findByText('Closed · Provider confirmed')
 
-    // Foreground sync updates Daniel: job leaves With Service Desk (0) and moves to Past Jobs (1)
-    window.dispatchEvent(new Event('focus'))
+    // Open Daniel My Jobs automatically moves ticket from With Service Desk (0) to Past Jobs (1)
     await waitFor(() => {
       expect(within(danielEl).getByRole('button', { name: /With Service Desk \(0\)/i })).toBeInTheDocument()
       expect(within(danielEl).getByRole('button', { name: /Past Jobs \(1\)/i })).toBeInTheDocument()
@@ -941,5 +966,128 @@ describe('Cross-session Fixed Internet handoff, foreground sync, Refresh, and ur
     expect(await screen.findByText('ONT activation stuck on Roke OLTs')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Acknowledge' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Resolve Flag' })).toBeInTheDocument()
+  })
+
+  it('updates Ruth open Warehouse dashboard automatically via BroadcastChannel and Supabase Realtime postgres_changes without focus/visibility events', async () => {
+    const ruthId = '88888888-8888-4888-8888-888888888888'
+    let fieldCount = 0
+
+    mockRpc.mockImplementation((fn: string) => {
+      if (fn === 'rpc_list_stock_requests') {
+        return Promise.resolve({ error: null, data: [] })
+      }
+      if (fn === 'rpc_list_employee_equipment') {
+        return {
+          abortSignal: () => Promise.resolve({
+            error: null,
+            data: { linked: true, requests: [], issued: [], total: 0 },
+          }),
+        } as unknown as Promise<unknown>
+      }
+      if (fn === 'rpc_list_router_float_overview') {
+        return {
+          abortSignal: () => Promise.resolve({
+            error: null,
+            data: { cap: 5, technicians: [], available_routers: [], active_float: [] },
+          }),
+        } as unknown as Promise<unknown>
+      }
+      if (fn === 'rpc_read_field_stock') {
+        const requests = Array.from({ length: fieldCount }, (_, idx) => ({
+          id: `99999999-9999-4999-8999-99999999990${idx + 1}`,
+          warehouse_id: '00000000-0000-4000-8000-000000000001',
+          warehouse_name: 'Kampala Central',
+          requester_name: `Tech ${idx + 1}`,
+          status: 'requested',
+          finance_value: null,
+          created_at: '2026-12-04T10:00:00Z',
+          approved_at: null,
+          handed_over_at: null,
+          lines: [
+            {
+              id: `99999999-9999-4999-8999-99999999991${idx + 1}`,
+              kind: 'router',
+              item_key: 'Huawei',
+              name: 'Huawei HG8245H5',
+              quantity: 1,
+              serials: [],
+            },
+          ],
+        }))
+        return {
+          abortSignal: () => Promise.resolve({
+            error: null,
+            data: {
+              catalog: [],
+              router_allowance: 5,
+              pending_count: fieldCount,
+              requests,
+            },
+          }),
+        } as unknown as Promise<unknown>
+      }
+      if (fn === 'rpc_get_notification_bell_state') {
+        return Promise.resolve({
+          error: null,
+          data: {
+            total_count: 0,
+            unread_count: 0,
+            unread_urgent_count: 0,
+            filter: 'all',
+            filtered_count: 0,
+            limit: 20,
+            offset: 0,
+            rows: [],
+          },
+        })
+      }
+      if (fn === 'rpc_get_attendance_today') {
+        return Promise.resolve({
+          error: null,
+          data: { enabled: true, enrolled: true, is_workday: true, timezone: 'Africa/Kampala', day: null },
+        })
+      }
+      return Promise.resolve({ error: null, data: null })
+    })
+
+    const ruthQc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const ruthAuth = makeAuthValue(
+      ruthId,
+      'Ruth Namono',
+      'warehouse_manager',
+      ['inventory.read', 'inventory.issue'],
+    )
+
+    render(
+      <SessionWrapper
+        auth={ruthAuth}
+        queryClient={ruthQc}
+        initialPath="/dashboard"
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /Pending requests.*0/i })).toBeInTheDocument()
+    })
+
+    // 1. Live BroadcastChannel signal updates Ruth's open screen without focus/visibilitychange
+    fieldCount = 1
+    act(() => {
+      emitCrossSessionSync('warehouse')
+    })
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /Pending requests.*1/i })).toBeInTheDocument()
+    })
+
+    // 2. Supabase Realtime postgres_changes callback on stock_requests / notifications updates Ruth's open screen too
+    fieldCount = 2
+    const stockListener = realtimePostgresListeners.find((entry) => entry.table === 'stock_requests')
+    expect(stockListener).toBeTruthy()
+    act(() => {
+      stockListener?.cb()
+    })
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /Pending requests.*2/i })).toBeInTheDocument()
+    })
   })
 })

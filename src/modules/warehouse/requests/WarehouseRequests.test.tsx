@@ -340,4 +340,70 @@ describe('warehouse requests', () => {
       p_selection: { [line1Id]: [sn1Id] },
     }))
   })
+
+  it('resolves an older deep-linked ?request= via p_request_id focused_request even when absent from the 100-row queue response', async () => {
+    permissions = ['inventory.read', 'inventory.issue']
+    role = 'warehouse_manager'
+    const recentId = 'c9000000-0000-4000-8000-000000000001'
+    const recentLineId = 'c9000000-0000-4000-8000-000000000011'
+    const oldLinkedId = 'c9000000-0000-4000-8000-000000000102'
+    const oldLineId = 'c9000000-0000-4000-8000-000000000112'
+
+    rpc.mockImplementation((name: string, args?: Record<string, unknown>) => {
+      if (name === 'rpc_list_stock_requests') {
+        return Promise.resolve({ error: null, data: [] })
+      }
+      if (name === 'rpc_read_field_stock') {
+        const focused = args?.p_request_id === oldLinkedId
+          ? {
+              id: oldLinkedId,
+              warehouse_id: fixtures.warehouse,
+              warehouse_name: 'Kampala Central',
+              requester_name: 'Old Linked Tech',
+              status: 'requested',
+              finance_value: null,
+              created_at: '2026-09-01T08:00:00Z',
+              approved_at: null,
+              handed_over_at: null,
+              lines: [{ id: oldLineId, kind: 'router', item_key: 'Huawei', name: 'Huawei HG8245H5', quantity: 1, serials: [] }],
+            }
+          : null
+        return {
+          abortSignal: () => Promise.resolve({
+            error: null,
+            data: {
+              catalog: [],
+              router_allowance: 5,
+              pending_count: 102,
+              focused_request: focused,
+              requests: [
+                {
+                  id: recentId,
+                  warehouse_id: fixtures.warehouse,
+                  warehouse_name: 'Kampala Central',
+                  requester_name: 'Recent Queue Tech',
+                  status: 'requested',
+                  finance_value: null,
+                  created_at: '2026-12-04T11:00:00Z',
+                  approved_at: null,
+                  handed_over_at: null,
+                  lines: [{ id: recentLineId, kind: 'router', item_key: 'Huawei', name: 'Huawei HG8245H5', quantity: 1, serials: [] }],
+                },
+              ],
+            },
+          }),
+        } as unknown as Promise<{ data: unknown; error: null }>
+      }
+      return Promise.resolve({ error: null, data: null })
+    })
+
+    mountEntry(`/inventory/requests?request=${oldLinkedId}`)
+
+    const focusedCard = await screen.findByRole('region', { name: 'Focused stock request' })
+    expect(focusedCard).toHaveAttribute('data-focused-request-id', oldLinkedId)
+    expect(within(focusedCard).getByText(/Old Linked Tech/i)).toBeInTheDocument()
+    const table = screen.getByRole('table', { name: 'Stock Requests' })
+    expect(within(table).getByText('Old Linked Tech')).toBeInTheDocument()
+    expect(rpc).toHaveBeenCalledWith('rpc_read_field_stock', { p_manage: true, p_request_id: oldLinkedId })
+  })
 })

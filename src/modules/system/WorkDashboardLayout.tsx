@@ -69,6 +69,7 @@ export type WorkQueue = {
   context: string
   empty: string
   rows: WorkRow[]
+  count?: number
   load: WorkLoad
   priority?: 'warning' | 'danger'
   accent?: WorkAccent
@@ -92,7 +93,8 @@ export function QueuePanel({ queue, limit, embedded = false }: {
   embedded?: boolean
 }) {
   const visibleRows = queue.rows.slice(0, limit)
-  const hasRows = queue.rows.length > 0
+  const totalCount = queue.count ?? queue.rows.length
+  const hasRows = totalCount > 0
   return (
     <section className={embedded ? 'min-w-0' : workPanel} aria-label={queue.title}>
       <div className={cn('mb-3 flex flex-wrap justify-between gap-2', queue.accent
@@ -105,9 +107,9 @@ export function QueuePanel({ queue, limit, embedded = false }: {
             <p className="text-sm text-soft">{queue.context}</p>
           </div>
         </div>
-        {!queue.load.isPending && !queue.load.isError && limit !== undefined && queue.rows.length > 0 && (
+        {!queue.load.isPending && !queue.load.isError && limit !== undefined && totalCount > 0 && (
           <Link className="shrink-0 text-sm font-medium text-teal-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald dark:text-teal-300" to={'?focus=' + queue.key}>
-            {queue.rows.length > limit ? `View all ${queue.rows.length}` : `Open queue (${queue.rows.length})`}
+            {totalCount > limit ? `View all ${totalCount}` : `Open queue (${totalCount})`}
           </Link>
         )}
       </div>
@@ -159,9 +161,10 @@ export function WorkDashboard({
     <section aria-label="Work queues" className={cn('grid gap-3 sm:grid-cols-2',
       queues.length === 3 ? 'lg:grid-cols-3' : 'xl:grid-cols-4')}>
       {queues.map((queue) => {
+        const totalCount = queue.count ?? queue.rows.length
         const isSettled = !queue.load.isPending && !queue.load.isError
-        const isEmpty = isSettled && queue.rows.length === 0
-        const hasAttention = Boolean(queue.priority && queue.rows.length > 0 && isSettled)
+        const isEmpty = isSettled && totalCount === 0
+        const hasAttention = Boolean(queue.priority && totalCount > 0 && isSettled)
         return (
           <Link key={queue.key} to={'?focus=' + queue.key}
             className={cn(workPanel, 'group flex items-start justify-between gap-2 hover:border-emerald focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald',
@@ -171,7 +174,7 @@ export function WorkDashboard({
               <div className="min-w-0">
                 <p className="break-words text-base font-medium text-ink">{queue.title}</p>
                 <p className={cn('mt-1 font-display text-3xl font-semibold tabular-nums', isEmpty ? 'text-muted' : 'text-ink')}>
-                  {queue.load.isPending || queue.load.isError ? '—' : queue.rows.length.toLocaleString('en-UG')}
+                  {queue.load.isPending || queue.load.isError ? '—' : totalCount.toLocaleString('en-UG')}
                 </p>
                 <p className="mt-0.5 text-sm text-soft">{queue.context}</p>
               </div>

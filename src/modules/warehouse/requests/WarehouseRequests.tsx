@@ -15,6 +15,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { z } from 'zod'
 
+import { emitCrossSessionSync } from '@/app/ForegroundSync'
 import { PageHeader } from '@/components/patterns/PageHeader'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
@@ -113,6 +114,9 @@ function RequestComposer({ scope, assignedProjectsOnly, initialProject, onClose 
     mutationFn: () => api.create(projectId, lines.map(({ payload }) => payload)),
     onSuccess(id) {
       void queryClient.invalidateQueries({ queryKey: ['warehouse'] })
+      void queryClient.invalidateQueries({ queryKey: ['work-dashboard'] })
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] })
+      emitCrossSessionSync('warehouse')
       void navigate(requestPath + '/' + id)
     },
     onError() {
@@ -326,6 +330,8 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
   const projectQuery = useQuery({
     queryKey: [...requestKey(scope), 'queue'],
     queryFn: () => stockRequestsApi(scope).list(),
+    refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
@@ -333,11 +339,35 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
   })
   const fieldQuery = useQuery({
     enabled: scope.isAuthReady && canManageFieldStock,
-    queryKey: ['field-stock', scope.identityKey, scope.authEpoch, true],
-    queryFn: ({ signal }) => fieldStockApi(scope).read(true, signal),
+    queryKey: ['field-stock', scope.identityKey, scope.authEpoch, true, focusedRequestId ?? null],
+    queryFn: ({ signal }) => fieldStockApi(scope).read(true, signal, focusedRequestId),
+    refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
+    retry: false,
+  })
+
+  const mergedFieldRequests = canManageFieldStock
+    ? (() => {
+        const rows = fieldQuery.data?.requests ?? []
+        const focused = fieldQuery.data?.focused_request
+        return focused && !rows.some((row) => row.id === focused.id)
+          ? [focused, ...rows]
+          : rows
+      })()
+    : []
+  const isFocusedUuid = Boolean(focusedRequestId && z.string().uuid().safeParse(focusedRequestId).success)
+  const focusedProjectQuery = useQuery({
+    enabled:
+      scope.isAuthReady &&
+      isFocusedUuid &&
+      !projectQuery.isPending &&
+      !(projectQuery.data ?? []).some((row) => row.id === focusedRequestId) &&
+      !mergedFieldRequests.some((row) => row.id === focusedRequestId),
+    queryKey: [...requestKey(scope), 'focused', focusedRequestId],
+    queryFn: () => (focusedRequestId ? stockRequestsApi(scope).list(focusedRequestId) : Promise.resolve([])),
     retry: false,
   })
 
@@ -347,9 +377,9 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
       behavior: 'smooth',
       block: 'center',
     })
-  }, [focusedRequestId, fieldQuery.data?.requests, projectQuery.data])
+  }, [focusedRequestId, fieldQuery.data?.requests, fieldQuery.data?.focused_request?.id, projectQuery.data, focusedProjectQuery.data])
 
-  const fieldRows: UnifiedStockRow[] = (canManageFieldStock ? fieldQuery.data?.requests ?? [] : []).map(
+  const fieldRows: UnifiedStockRow[] = mergedFieldRequests.map(
     (request) => ({
       kind: 'field',
       id: request.id,
@@ -358,7 +388,14 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
       request,
     }),
   )
-  const projectRows: UnifiedStockRow[] = (projectQuery.data ?? []).map((request) => ({
+  const mergedProjectRequests = (() => {
+    const base = projectQuery.data ?? []
+    const extra = focusedProjectQuery.data ?? []
+    if (extra.length === 0) return base
+    const seen = new Set(base.map((row) => row.id))
+    return [...extra.filter((row) => !seen.has(row.id)), ...base]
+  })()
+  const projectRows: UnifiedStockRow[] = mergedProjectRequests.map((request) => ({
     kind: 'project',
     id: request.id,
     stage: getProjectStage(request.status),
@@ -408,6 +445,7 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
     void queryClient.invalidateQueries({ queryKey: ['work-dashboard'] })
     void queryClient.invalidateQueries({ queryKey: ['employee-equipment'] })
     void queryClient.invalidateQueries({ queryKey: ['notifications'] })
+    emitCrossSessionSync('warehouse')
   }
 
   return (
@@ -715,7 +753,12 @@ function RequestDetail({ scope, id, canApprove, canIssue }: {
   })
   const mutation = useMutation({
     mutationFn: (command: StockCommand) => api.act(command),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['warehouse'] }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['warehouse'] })
+      void queryClient.invalidateQueries({ queryKey: ['work-dashboard'] })
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] })
+      emitCrossSessionSync('warehouse')
+    },
   })
   const actionableApproval = request?.status === 'pending_approval' && items.isSuccess && items.data.length > 0
     && (canApprove || (canIssue && !request.escalated_to_cfo))

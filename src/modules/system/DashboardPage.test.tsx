@@ -1003,4 +1003,39 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
     const text = queuePanel.textContent ?? ''
     expect(text.indexOf('2 × Huawei HG8245H5')).toBeLessThan(text.indexOf('1 × Huawei HG8245H5'))
   })
+
+  it('displays uncapped server pending_count on Ruth Pending requests card even when requests list is capped', async () => {
+    mockUseAuth.mockReturnValue(
+      makeAuth(
+        'warehouse_manager',
+        ['inventory.read', 'inventory.issue'],
+        'Ruth Namono',
+      ),
+    )
+    mockStockRequestsList.mockResolvedValue([])
+    mockFieldStockRead.mockResolvedValue({
+      catalog: [],
+      router_allowance: 5,
+      pending_count: 105,
+      requests: [
+        {
+          id: 'f2000000-0000-4000-8000-000000000001',
+          warehouse_id: 'w1',
+          warehouse_name: 'Kampala Central',
+          requester_name: 'Daniel Okello',
+          status: 'requested',
+          finance_value: null,
+          created_at: '2026-12-04T08:00:00Z',
+          approved_at: null,
+          handed_over_at: null,
+          lines: [{ id: 'l1', kind: 'router', item_key: 'Huawei HG8245H5', name: 'Huawei HG8245H5', quantity: 1, serials: [] }],
+        },
+      ],
+    })
+
+    renderDashboard()
+
+    const pendingCard = await screen.findByRole('link', { name: /Pending requests.*105/i })
+    expect(pendingCard).toHaveTextContent('105')
+  })
 })

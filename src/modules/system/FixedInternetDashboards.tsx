@@ -41,7 +41,7 @@ import { readMyRouterFloat, readRouterFloatOverview } from '@/modules/warehouse/
 import type { UserRole } from '@/config/modules'
 import { WorkToolsSection } from './WorkToolsSection'
 import { WorkIcon, type WorkAccent, workCardTones, workPanel as panel } from './WorkDashboardLayout'
-const liveRefreshMs = 30_000
+const liveRefreshMs = 20_000
 
 type DashboardCardTone = 'default' | 'warning' | 'danger' | 'success'
 

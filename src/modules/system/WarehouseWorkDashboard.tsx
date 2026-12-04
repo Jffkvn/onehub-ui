@@ -35,31 +35,34 @@ export function WarehouseWorkDashboard({ scope, canOpen, hasPermission }: WorkAc
   const canFloat = canOpen('router-float')
   const requests = useWorkRead(scope, ['warehouse-requests'], canRequests || canFieldStock || canEquipment, async (signal, check) => {
     const stock = canRequests ? stockRequestsApi(scope).list() : []
-    const fieldStock = canFieldStock
-      ? fieldStockApi(scope).read(true, signal).then((res) => res.requests)
-      : []
+    const fieldStockRes = canFieldStock
+      ? fieldStockApi(scope).read(true, signal)
+      : Promise.resolve(null)
     const employee = canEquipment ? readPages(async (offset) => {
       check()
       const page = await employeeEquipmentApi(scope).list(true, offset, signal)
       return { rows: page.requests, total: page.total }
     }, signal) : []
-    const [stockRows, fieldStockRows, employeeRows] = await Promise.all([stock, fieldStock, employee])
+    const [stockRows, fieldRes, employeeRows] = await Promise.all([stock, fieldStockRes, employee])
+    const fieldStock = (fieldRes?.requests ?? [])
+      .filter((row) => ['requested', 'finance_review', 'finance_cleared', 'approved'].includes(row.status))
+      .sort((a, b) =>
+        fieldStockPendingTier(a.status) - fieldStockPendingTier(b.status) ||
+        b.created_at.localeCompare(a.created_at))
+    const fieldPendingCount = fieldRes?.pending_count ?? fieldStock.length
     return {
       stock: stockRows,
-      fieldStock: fieldStockRows
-        .filter((row) => ['requested', 'finance_review', 'finance_cleared', 'approved'].includes(row.status))
-        .sort((a, b) =>
-          fieldStockPendingTier(a.status) - fieldStockPendingTier(b.status) ||
-          b.created_at.localeCompare(a.created_at)),
+      fieldStock,
+      fieldPendingCount,
       employee: pendingEquipmentRequests(employeeRows),
     }
-  })
+  }, 20_000)
   const returns = useWorkRead(scope, ['warehouse-returns'], canReturns, (signal) => listActiveCustody(scope, signal))
   const stock = useWorkRead(scope, ['warehouse-low-stock'], canStock, (signal) => readPages(async (offset) => {
     const page = await readConsumables(offset / catalogPageSize, '', scope, signal)
     return { rows: page.rows, total: page.count }
   }, signal))
-  const routers = useWorkRead(scope, ['warehouse-pickups'], canFloat, (signal) => readRouterFloatOverview(scope, signal))
+  const routers = useWorkRead(scope, ['warehouse-pickups'], canFloat, (signal) => readRouterFloatOverview(scope, signal), 20_000)
   const queues: WorkQueue[] = []
 
   if (canRequests || canFieldStock || canEquipment) {
@@ -105,6 +108,7 @@ export function WarehouseWorkDashboard({ scope, canOpen, hasPermission }: WorkAc
       key: 'pending-requests', title: 'Pending requests', context: 'Review or prepare for issue', load: requests,
       accent: { icon: ClipboardList, tone: 'blue' },
       href: '/inventory/requests',
+      count: (requests.data?.fieldPendingCount ?? 0) + stockPendingApprovals.length + stockApprovedPickups.length + (requests.data?.employee?.length ?? 0),
       rows: [
         ...fieldApprovals,
         ...stockPendingApprovals,

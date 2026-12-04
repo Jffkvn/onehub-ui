@@ -331,10 +331,13 @@ function LeadOpenVisitPanel({
     }
 
     try {
+      const submissionChecklist = outcome === 'completed'
+        ? { ...checklist, customer_service_confirmed: Boolean(customerConfirmed) }
+        : checklist
       const env = await completeVisit.mutateAsync({
         visitId: visit.id,
         outcome,
-        checklist,
+        checklist: submissionChecklist,
         workNotes: workNotes.trim(),
         keptPhotoPaths: keptPaths,
         newPhotoFiles: newFiles,

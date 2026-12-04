@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { emitCrossSessionSync } from '@/app/ForegroundSync'
 import { getSupabaseClient } from '@/lib/supabase/client'
 import { validatePrivateFileForUpload } from '@/lib/security/filePolicy'
 import { createPrivateDownloadUrl, createPrivateObjectPath, openPrivateDownloadInNewTab } from '@/lib/security/privateFiles'
@@ -640,6 +641,7 @@ async function invalidateServiceUiCaches(queryClient: ReturnType<typeof useQuery
     queryClient.invalidateQueries({ queryKey: ['work-dashboard'] }),
     queryClient.invalidateQueries({ queryKey: ['notifications'] }),
   ])
+  emitCrossSessionSync('service')
 }
 
 function useIntentServiceMutation<TInput>(

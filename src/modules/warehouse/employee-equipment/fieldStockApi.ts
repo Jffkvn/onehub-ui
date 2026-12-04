@@ -18,7 +18,15 @@ const request = z.object({
     id, kind, item_key: z.string(), name: z.string(), quantity: z.number().int(), serials: z.string().array(),
   }).array(),
 })
-const response = z.object({ catalog: catalogItem.array(), requests: request.array(), router_allowance: z.number().int() })
+const response = z.object({
+  catalog: catalogItem.array(),
+  requests: request.array(),
+  focused_request: request.nullable().optional(),
+  pending_count: z.number().int().optional(),
+  pending_approval_count: z.number().int().optional(),
+  approved_pickup_count: z.number().int().optional(),
+  router_allowance: z.number().int(),
+})
 
 export type WarehouseItem = z.infer<typeof catalogItem>
 export type FieldStockRequest = z.infer<typeof request>
@@ -44,8 +52,17 @@ export function fieldStockApi(scope: IdentityScopeRef) {
   }
 
   return {
-    async read(manage: boolean, signal: AbortSignal) {
-      return response.parse(await call('rpc_read_field_stock', { p_manage: manage }, signal))
+    async read(manage: boolean, signal: AbortSignal, requestId?: string | null) {
+      return response.parse(
+        await call(
+          'rpc_read_field_stock',
+          {
+            p_manage: manage,
+            ...(requestId ? { p_request_id: requestId } : {}),
+          },
+          signal,
+        ),
+      )
     },
     async submit(requestId: string, warehouseId: string, lines: DraftStockLine[]) {
       return id.parse(await call('rpc_submit_field_stock_request', {

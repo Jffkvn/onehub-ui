@@ -8,7 +8,7 @@ export const statusPillVariants = cva(
     variants: {
       tone: {
         success: 'bg-emerald-tint text-emerald-600',
-        warning: 'bg-amber-tint text-amber',
+        warning: 'bg-amber-tint text-[#92400E] dark:text-[#FCD34D]',
         danger:  'bg-rose-tint text-rose',
         info:    'bg-blue-tint text-blue',
         violet:  'bg-violet-tint text-violet',
@@ -29,7 +29,7 @@ export const statusPillVariants = cva(
 
 const dotColors = {
   success: 'bg-emerald-600',
-  warning: 'bg-amber',
+  warning: 'bg-[#B45309] dark:bg-[#FBBF24]',
   danger:  'bg-rose',
   info:    'bg-blue',
   violet:  'bg-violet',

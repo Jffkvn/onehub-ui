@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
+import { emitCrossSessionSync } from '@/app/ForegroundSync'
 import { PageHeader } from '@/components/patterns/PageHeader'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
@@ -172,6 +173,8 @@ function EmployeeEquipmentWorkspace({ manage, scope, canPrepare, fieldTechnician
   const query = useQuery({
     enabled: scope.isAuthReady,
     queryKey: ['employee-equipment', scope.identityKey, scope.authEpoch, manage, offset, requestId],
+    refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
     queryFn: async ({ signal }) => {
       if (!requestId) return api.list(manage, offset, signal)
       for (let start = 0; ; start += employeeEquipmentPageSize) {
@@ -188,6 +191,9 @@ function EmployeeEquipmentWorkspace({ manage, scope, canPrepare, fieldTechnician
   function saved(stockId?: string) {
     void queryClient.invalidateQueries({ queryKey: ['employee-equipment'] })
     void queryClient.invalidateQueries({ queryKey: ['warehouse'] })
+    void queryClient.invalidateQueries({ queryKey: ['work-dashboard'] })
+    void queryClient.invalidateQueries({ queryKey: ['notifications'] })
+    emitCrossSessionSync('warehouse')
     setAction(undefined)
     setNotice('Equipment request updated.')
     if (stockId) void navigate('/inventory/requests/' + stockId)

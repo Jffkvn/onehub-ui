@@ -15,5 +15,6 @@ describe('StatusPill & Badge Primitives', () => {
     const element = screen.getByText('3 Pending')
     expect(element).toBeInTheDocument()
     expect(element.parentElement).toHaveClass('bg-amber-tint')
+    expect(element.parentElement).toHaveClass('text-[#92400E]')
   })
 })

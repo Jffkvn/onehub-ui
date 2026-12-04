@@ -8,6 +8,7 @@ import { StatusPill } from '@/components/ui/StatusPill'
 import { cn } from '@/lib/utils'
 import { type IdentityScopeRef } from '@/lib/idempotency/pendingOperations'
 import { validateFieldQuantity } from './fieldDraft'
+import { emitCrossSessionSync } from '@/app/ForegroundSync'
 import { fieldStockApi, type DraftStockLine, type FieldStockAction, type FieldStockRequest, type StockSerial, type WarehouseItem } from './fieldStockApi'
 
 const panel = 'space-y-3 rounded-lg border border-line bg-surface p-4'
@@ -247,11 +248,17 @@ export function FieldStockRequests({ scope, manage = false, canIssue = false, ca
   const client = useQueryClient()
   const query = useQuery({
     enabled: scope.isAuthReady,
-    queryKey: ['field-stock', scope.identityKey, scope.authEpoch, manage],
-    queryFn: ({ signal }) => fieldStockApi(scope).read(manage, signal),
+    queryKey: ['field-stock', scope.identityKey, scope.authEpoch, manage, highlightedRequestId ?? null],
+    queryFn: ({ signal }) => fieldStockApi(scope).read(manage, signal, highlightedRequestId),
+    refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
   })
   const catalog = query.data?.catalog ?? []
-  const requests = query.data?.requests ?? []
+  const listedRequests = query.data?.requests ?? []
+  const focusedRequest = query.data?.focused_request ?? null
+  const requests = focusedRequest && !listedRequests.some((row) => row.id === focusedRequest.id)
+    ? [focusedRequest, ...listedRequests]
+    : listedRequests
 
   useEffect(() => {
     if (!highlightedRequestId || !requests.length) return
@@ -264,6 +271,7 @@ export function FieldStockRequests({ scope, manage = false, canIssue = false, ca
     void client.invalidateQueries({ queryKey: ['work-dashboard'] })
     void client.invalidateQueries({ queryKey: ['employee-equipment'] })
     void client.invalidateQueries({ queryKey: ['notifications'] })
+    emitCrossSessionSync('warehouse')
   }
 
   return <section aria-label={manage ? 'Technician equipment requests' : 'Warehouse requests'} className="space-y-3">
