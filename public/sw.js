@@ -3,6 +3,25 @@
  * Intentionally has NO fetch/cache handler so OneHub's app-version.json updates remain immediate.
  */
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const TAG_UUID_RE = /^onehub:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
+const PENDING_NAV_CACHE = 'onehub-push-nav'
+const PENDING_NAV_KEY = '/__onehub_pending_nav'
+const PENDING_READ_KEY = '/__onehub_pending_read'
+const PENDING_READ_TTL_MS = 5 * 60 * 1000
+
+function extractNotificationId(rawId, rawTag) {
+  if (typeof rawId === 'string') {
+    const trimmed = rawId.trim()
+    if (UUID_RE.test(trimmed)) return trimmed
+  }
+  if (typeof rawTag === 'string') {
+    const match = rawTag.trim().match(TAG_UUID_RE)
+    if (match) return match[1]
+  }
+  return null
+}
+
 self.addEventListener('install', () => {
   self.skipWaiting()
 })
@@ -29,6 +48,7 @@ self.addEventListener('push', (event) => {
   const rawUrl = typeof payload.url === 'string' ? payload.url.trim() : '/'
   const safePath = rawUrl.startsWith('/') && !rawUrl.startsWith('//') ? rawUrl : '/'
   const tag = typeof payload.tag === 'string' && payload.tag.trim() ? payload.tag.trim() : undefined
+  const notificationId = extractNotificationId(payload.notificationId, tag)
 
   event.waitUntil(
     self.registration.showNotification(title, {
@@ -37,7 +57,7 @@ self.addEventListener('push', (event) => {
       badge: '/icon-192.png',
       tag,
       renotify: false,
-      data: { url: safePath },
+      data: { url: safePath, notificationId },
     }),
   )
 })
@@ -50,17 +70,54 @@ self.addEventListener('notificationclick', (event) => {
       : '/'
   const safePath = rawPath.startsWith('/') && !rawPath.startsWith('//') ? rawPath : '/'
   const targetUrl = new URL(safePath, self.location.origin).href
+  const notificationId = extractNotificationId(
+    event.notification.data && event.notification.data.notificationId,
+    event.notification.tag,
+  )
 
   event.waitUntil(
     (async () => {
       try {
-        const cache = await caches.open('onehub-push-nav')
+        const cache = await caches.open(PENDING_NAV_CACHE)
+        const now = Date.now()
         await cache.put(
-          '/__onehub_pending_nav',
-          new Response(JSON.stringify({ path: safePath, ts: Date.now() }), {
+          PENDING_NAV_KEY,
+          new Response(JSON.stringify({ path: safePath, notificationId, ts: now }), {
             headers: { 'Content-Type': 'application/json' },
           }),
         )
+        if (notificationId) {
+          let existingIds = []
+          try {
+            const existing = await cache.match(PENDING_READ_KEY)
+            if (existing) {
+              const parsed = await existing.json()
+              if (
+                parsed &&
+                typeof parsed.ts === 'number' &&
+                now - parsed.ts <= PENDING_READ_TTL_MS &&
+                Array.isArray(parsed.ids)
+              ) {
+                existingIds = parsed.ids.filter(
+                  (id) => typeof id === 'string' && UUID_RE.test(id),
+                )
+              }
+            }
+          } catch {
+            existingIds = []
+          }
+          const lower = notificationId.toLowerCase()
+          const merged = [
+            ...existingIds.filter((id) => id.toLowerCase() !== lower),
+            notificationId,
+          ].slice(-10)
+          await cache.put(
+            PENDING_READ_KEY,
+            new Response(JSON.stringify({ ids: merged, ts: now }), {
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          )
+        }
       } catch {
         // Ignore Cache Storage errors and still focus or open window
       }
@@ -68,7 +125,7 @@ self.addEventListener('notificationclick', (event) => {
       const openWindow = windows.find((win) => win.url.startsWith(self.location.origin))
       if (openWindow) {
         await openWindow.focus()
-        openWindow.postMessage({ type: 'ONEHUB_NAVIGATE', path: safePath })
+        openWindow.postMessage({ type: 'ONEHUB_NAVIGATE', path: safePath, notificationId })
         if ('navigate' in openWindow && typeof openWindow.navigate === 'function') {
           await openWindow.navigate(targetUrl).catch(() => undefined)
         }

@@ -1,9 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  acknowledgePendingPushReadId,
+  clearAllPendingPushState,
+  clearPendingPushNavigation,
   consumePendingPushNavigation,
   disablePhoneNotifications,
   enablePhoneNotifications,
+  extractPushNotificationId,
   getPhoneNotificationState,
+  peekPendingPushReadIds,
   stopPhoneNotificationsBeforeSignOut,
 } from './pushNotifications'
 
@@ -239,7 +244,7 @@ describe('pushNotifications', () => {
   it('consumes and clears pending wake-up navigation from Cache Storage while rejecting expired or external paths', async () => {
     const store = new Map<string, Response>()
     const fakeCache = {
-      match: vi.fn((k: string) => Promise.resolve(store.get(k))),
+      match: vi.fn((k: string) => Promise.resolve(store.get(k)?.clone())),
       put: vi.fn((k: string, res: Response) => {
         store.set(k, res)
         return Promise.resolve()
@@ -272,5 +277,74 @@ describe('pushNotifications', () => {
       new Response(JSON.stringify({ path: 'https://evil.example/phish', ts: Date.now() })),
     )
     expect(await consumePendingPushNavigation()).toBeNull()
+  })
+
+  it('extracts notification UUIDs from bare UUIDs or onehub tags and rejects invalid strings', () => {
+    const id = '11111111-2222-4333-8444-555555555555'
+    expect(extractPushNotificationId(id)).toBe(id)
+    expect(extractPushNotificationId(`onehub:${id}`)).toBe(id)
+    expect(extractPushNotificationId(`  onehub:${id}  `)).toBe(id)
+    expect(extractPushNotificationId('onehub:not-a-uuid')).toBeNull()
+    expect(extractPushNotificationId(null)).toBeNull()
+  })
+
+  it('tracks, acknowledges, expires, and clears pending push read IDs independently of navigation', async () => {
+    const id1 = '11111111-2222-4333-8444-555555555555'
+    const id2 = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+    const store = new Map<string, Response>()
+    const fakeCache = {
+      match: vi.fn((k: string) => Promise.resolve(store.get(k)?.clone())),
+      put: vi.fn((k: string, res: Response) => {
+        store.set(k, res)
+        return Promise.resolve()
+      }),
+      delete: vi.fn((k: string) => Promise.resolve(store.delete(k))),
+    }
+    Object.defineProperty(window, 'caches', {
+      value: { open: vi.fn().mockResolvedValue(fakeCache) },
+      configurable: true,
+    })
+
+    await fakeCache.put(
+      '/__onehub_pending_nav',
+      new Response(JSON.stringify({ path: '/services/requests/r1', ts: Date.now() })),
+    )
+    await fakeCache.put(
+      '/__onehub_pending_read',
+      new Response(JSON.stringify({ ids: [id1, `onehub:${id2}`, 'invalid', id1], ts: Date.now() })),
+    )
+
+    // Clearing nav keeps pending read IDs intact
+    await clearPendingPushNavigation()
+    expect(store.has('/__onehub_pending_nav')).toBe(false)
+    expect(await peekPendingPushReadIds()).toEqual([id1, id2])
+
+    await acknowledgePendingPushReadId(id1)
+    expect(await peekPendingPushReadIds()).toEqual([id2])
+
+    await acknowledgePendingPushReadId(id2)
+    expect(await peekPendingPushReadIds()).toEqual([])
+    expect(store.has('/__onehub_pending_read')).toBe(false)
+
+    // Expired entries (>5 min) are discarded automatically
+    await fakeCache.put(
+      '/__onehub_pending_read',
+      new Response(JSON.stringify({ ids: [id1], ts: Date.now() - 6 * 60_000 })),
+    )
+    expect(await peekPendingPushReadIds()).toEqual([])
+    expect(store.has('/__onehub_pending_read')).toBe(false)
+
+    // clearAllPendingPushState wipes both nav and read entries
+    await fakeCache.put(
+      '/__onehub_pending_nav',
+      new Response(JSON.stringify({ path: '/services/requests/r1', ts: Date.now() })),
+    )
+    await fakeCache.put(
+      '/__onehub_pending_read',
+      new Response(JSON.stringify({ ids: [id1], ts: Date.now() })),
+    )
+    await clearAllPendingPushState()
+    expect(store.has('/__onehub_pending_nav')).toBe(false)
+    expect(store.has('/__onehub_pending_read')).toBe(false)
   })
 })

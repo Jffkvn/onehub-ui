@@ -155,6 +155,18 @@ export async function enablePhoneNotifications(): Promise<PhoneNotificationState
 const PUSH_NAV_CACHE = 'onehub-push-nav'
 const PUSH_NAV_KEY = '/__onehub_pending_nav'
 const PUSH_NAV_TTL_MS = 60_000
+const PUSH_READ_KEY = '/__onehub_pending_read'
+const PUSH_READ_TTL_MS = 5 * 60_000
+const PUSH_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const PUSH_TAG_UUID_RE = /^onehub:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
+
+export function extractPushNotificationId(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  if (PUSH_UUID_RE.test(trimmed)) return trimmed
+  const match = trimmed.match(PUSH_TAG_UUID_RE)
+  return match ? match[1] : null
+}
 
 export async function consumePendingPushNavigation(): Promise<string | null> {
   if (typeof caches === 'undefined') return null
@@ -185,11 +197,86 @@ export async function clearPendingPushNavigation(): Promise<void> {
   }
 }
 
+export async function peekPendingPushReadIds(): Promise<string[]> {
+  if (typeof caches === 'undefined') return []
+  try {
+    const cache = await caches.open(PUSH_NAV_CACHE)
+    const match = await cache.match(PUSH_READ_KEY)
+    if (!match) return []
+    const parsed = (await match.json()) as { ids?: unknown; ts?: unknown } | null
+    const ts = typeof parsed?.ts === 'number' ? parsed.ts : 0
+    const ageMs = Date.now() - ts
+    if (ageMs > PUSH_READ_TTL_MS || ageMs < -5_000 || !Array.isArray(parsed?.ids)) {
+      await cache.delete(PUSH_READ_KEY)
+      return []
+    }
+    const seen = new Set<string>()
+    const result: string[] = []
+    for (const rawId of parsed.ids) {
+      const valid = extractPushNotificationId(rawId)
+      if (!valid) continue
+      const lower = valid.toLowerCase()
+      if (seen.has(lower)) continue
+      seen.add(lower)
+      result.push(valid)
+    }
+    if (result.length === 0) {
+      await cache.delete(PUSH_READ_KEY)
+    }
+    return result
+  } catch {
+    return []
+  }
+}
+
+export async function acknowledgePendingPushReadId(notificationId: string): Promise<void> {
+  if (typeof caches === 'undefined') return
+  const normalized = extractPushNotificationId(notificationId)
+  if (!normalized) return
+  try {
+    const cache = await caches.open(PUSH_NAV_CACHE)
+    const match = await cache.match(PUSH_READ_KEY)
+    if (!match) return
+    const parsed = (await match.json()) as { ids?: unknown; ts?: unknown } | null
+    const rawIds = Array.isArray(parsed?.ids) ? parsed.ids : []
+    const targetLower = normalized.toLowerCase()
+    const remaining: string[] = []
+    for (const item of rawIds) {
+      const valid = extractPushNotificationId(item)
+      if (valid && valid.toLowerCase() !== targetLower) {
+        remaining.push(valid)
+      }
+    }
+    if (remaining.length === 0) {
+      await cache.delete(PUSH_READ_KEY)
+    } else {
+      await cache.put(
+        PUSH_READ_KEY,
+        new Response(JSON.stringify({ ids: remaining, ts: Date.now() }), {
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+    }
+  } catch {
+    // Ignore storage cleanup errors
+  }
+}
+
+export async function clearAllPendingPushState(): Promise<void> {
+  if (typeof caches === 'undefined') return
+  try {
+    const cache = await caches.open(PUSH_NAV_CACHE)
+    await Promise.all([cache.delete(PUSH_NAV_KEY), cache.delete(PUSH_READ_KEY)])
+  } catch {
+    // Ignore storage cleanup errors
+  }
+}
+
 export async function disablePhoneNotifications(
   reason: 'turned_off' | 'signed_out',
 ): Promise<void> {
   if (reason === 'signed_out') {
-    await clearPendingPushNavigation()
+    await clearAllPendingPushState()
   }
   const sub = await getCurrentPushSubscription().catch(() => null)
   if (!sub) return
