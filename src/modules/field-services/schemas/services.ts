@@ -323,6 +323,7 @@ export const serviceOverviewCountsSchema = z.object({
     work_completed_count: z.number().int().nonnegative(),
     coordinator_reviewed_count: z.number().int().nonnegative(),
     ready_to_report_count: z.number().int().nonnegative().optional(),
+    awaiting_customer_confirmation_count: z.number().int().nonnegative().optional(),
     reported_to_provider_count: z.number().int().nonnegative(),
     provider_confirmed_count: z.number().int().nonnegative(),
     incoming_today_count: z.number().int().nonnegative().optional(),

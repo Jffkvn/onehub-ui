@@ -143,14 +143,24 @@ export function ServiceDeskDashboard({
   })
   const activity = useServiceActivityWindow(live && canReadService)
 
+  const isAwaitingCustomerConfirmation = (row: ServiceRequestListRow) =>
+    (row.status === 'coordinator_reviewed' || row.status === 'work_completed') &&
+    row.customer_confirmed_working === false
+
   const queues = overview.data?.queues
   const rows = attentionQueue.data?.rows ?? []
+  const sortedRows = [...rows].sort(
+    (a, b) => Number(isAwaitingCustomerConfirmation(b)) - Number(isAwaitingCustomerConfirmation(a)),
+  )
   const urgentFlags = deskUrgent.data?.rows ?? []
   const queued = queues?.submitted_count
   const inField = queues ? queues.assigned_count + queues.in_progress_count : undefined
   const readyToReportCount =
     queues?.ready_to_report_count ??
     (queues ? queues.coordinator_reviewed_count + queues.work_completed_count : undefined)
+  const awaitingCustomerCount =
+    queues?.awaiting_customer_confirmation_count ??
+    rows.filter(isAwaitingCustomerConfirmation).length
 
   return (
     <div className="space-y-5">
@@ -165,6 +175,11 @@ export function ServiceDeskDashboard({
           {overview.isError ? 'Queue update unavailable' : 'Today’s queue'}
         </div>
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-soft">
+          {awaitingCustomerCount > 0 && (
+            <Link className="hover:underline" to="/services/intake?queue=awaiting_customer_confirmation">
+              <strong className="text-ink">{awaitingCustomerCount}</strong> awaiting customer confirmation
+            </Link>
+          )}
           <Link className="hover:underline" to="/services/intake?queue=queued"><strong className="text-ink">{queued ?? '—'}</strong> awaiting assignment</Link>
           <Link className="hover:underline" to="/services/intake?queue=ongoing"><strong className="text-ink">{inField ?? '—'}</strong> with the field team</Link>
           {(queues?.draft_count ?? 0) > 0 && (
@@ -218,6 +233,15 @@ export function ServiceDeskDashboard({
               <WorkIcon icon={Inbox} tone="blue" /> Needs your attention
             </h2>
           </div>
+          {awaitingCustomerCount > 0 && (
+            <Link
+              to="/services/intake?queue=awaiting_customer_confirmation"
+              className="inline-flex items-center gap-1 text-sm font-medium text-blue hover:underline"
+            >
+              All awaiting confirmation ({awaitingCustomerCount})
+              <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
+            </Link>
+          )}
         </div>
 
         {attentionQueue.isPending ? (
@@ -267,15 +291,13 @@ export function ServiceDeskDashboard({
                 </Link>
               </li>
             ))}
-            {rows.map((row) => {
+            {sortedRows.map((row) => {
               const targetPath =
                 row.status === 'draft'
                   ? `/services/intake?draft=${row.id}`
                   : `/services/requests/${row.id}?from=${encodeURIComponent('/dashboard')}`
 
-              const needsCustomerConfirmation =
-                (row.status === 'coordinator_reviewed' || row.status === 'work_completed') &&
-                row.customer_confirmed_working === false
+              const needsCustomerConfirmation = isAwaitingCustomerConfirmation(row)
 
               const actionLabel =
                 row.status === 'draft'

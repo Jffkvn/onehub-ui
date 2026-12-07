@@ -449,7 +449,7 @@ export interface ServiceRequestsFilter {
   statuses?: readonly ServiceRequestStatus[] | null
   urgentOnly?: boolean
   overdueOnly?: boolean
-  dateScope?: 'incoming_today' | 'closed_today' | 'ready_to_report' | null
+  dateScope?: 'incoming_today' | 'closed_today' | 'ready_to_report' | 'awaiting_customer_confirmation' | null
   search?: string | null
   limit?: number
   offset?: number

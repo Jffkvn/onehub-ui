@@ -80,6 +80,7 @@ export function ServiceIntakePage() {
   const intakeQueues = [
     'incoming_today',
     'ready_to_report',
+    'awaiting_customer_confirmation',
     'reported_to_provider',
     'closed_today',
     'draft',
@@ -120,7 +121,8 @@ export function ServiceIntakePage() {
   const isDateScopedQueue =
     queueFilter === 'incoming_today' ||
     queueFilter === 'closed_today' ||
-    queueFilter === 'ready_to_report'
+    queueFilter === 'ready_to_report' ||
+    queueFilter === 'awaiting_customer_confirmation'
   const queues: Record<IntakeQueue, ServiceRequestStatus[]> = {
     all: ['draft', 'submitted', 'coordinator_reviewed', 'work_completed', 'reported_to_provider'],
     incoming_today: [],
@@ -129,6 +131,7 @@ export function ServiceIntakePage() {
     queued: ['submitted'],
     ongoing: ['assigned', 'in_progress'],
     ready_to_report: [],
+    awaiting_customer_confirmation: [],
     reported_to_provider: ['reported_to_provider'],
   }
   const draftDetailQuery = useServiceRequestDetail(draftParamId ?? undefined, Boolean(draftParamId))
@@ -601,6 +604,7 @@ export function ServiceIntakePage() {
                 ['all', 'All Queue'],
                 ['incoming_today', 'Incoming today'],
                 ['ready_to_report', 'Ready to report'],
+                ['awaiting_customer_confirmation', 'Awaiting customer confirmation'],
                 ['reported_to_provider', 'Awaiting provider confirmation'],
                 ['closed_today', 'Closed today'],
                 ['draft', 'Drafts to Submit'],

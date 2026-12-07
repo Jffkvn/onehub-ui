@@ -388,13 +388,18 @@ function createSharedBackend() {
             (t.status === 'coordinator_reviewed' || t.status === 'work_completed') &&
             t.customer_confirmed_working,
         ).length
+        const awaitingCustomerConfirmation = tickets.filter(
+          (t) =>
+            (t.status === 'coordinator_reviewed' || t.status === 'work_completed') &&
+            !t.customer_confirmed_working,
+        ).length
         return {
           data: {
             total_count: tickets.length,
             installation: { total: 1, active: countStatus('in_progress'), submitted: 0, follow_up_required: 0, work_completed: 0, open_urgent_tickets: 0, open_urgent_flags: 0 },
             maintenance: { total: 1, active: 0, submitted: 0, follow_up_required: 0, work_completed: 0, open_urgent_tickets: 0, open_urgent_flags: 0 },
             queues: {
-              intake_attention_count: readyToReport + countStatus('reported_to_provider'),
+              intake_attention_count: readyToReport + awaitingCustomerConfirmation + countStatus('reported_to_provider'),
               draft_count: countStatus('draft'),
               submitted_count: countStatus('submitted'),
               assigned_count: countStatus('assigned'),
@@ -403,6 +408,7 @@ function createSharedBackend() {
               work_completed_count: countStatus('work_completed'),
               coordinator_reviewed_count: countStatus('coordinator_reviewed'),
               ready_to_report_count: readyToReport,
+              awaiting_customer_confirmation_count: awaitingCustomerConfirmation,
               incoming_today_count: incomingToday,
               closed_today_count: closedToday,
               service_desk_urgent_count: urgentFlags.filter((f) => f.status !== 'resolved' && ['service_desk', 'both'].includes(f.routing_target ?? 'dispatch')).length,
@@ -418,7 +424,14 @@ function createSharedBackend() {
       }
       if (fn === 'rpc_service_list_requests') {
         const statuses = args.p_statuses as ServiceRequestStatus[] | null | undefined
-        const dateScope = args.p_date_scope as 'incoming_today' | 'closed_today' | 'ready_to_report' | undefined
+        const dateScope = args.p_date_scope as
+          | 'incoming_today'
+          | 'closed_today'
+          | 'ready_to_report'
+          | 'awaiting_customer_confirmation'
+          | undefined
+        const limit = typeof args.p_limit === 'number' ? args.p_limit : 50
+        const offset = typeof args.p_offset === 'number' ? args.p_offset : 0
         let rows = tickets.slice()
         if (dateScope === 'incoming_today') {
           rows = rows.filter((t) => t.status !== 'draft' && kampalaDateOf(t.created_at) === todayKampala)
@@ -430,11 +443,54 @@ function createSharedBackend() {
               (t.status === 'coordinator_reviewed' || t.status === 'work_completed') &&
               t.customer_confirmed_working,
           )
+        } else if (dateScope === 'awaiting_customer_confirmation') {
+          rows = rows.filter(
+            (t) =>
+              (t.status === 'coordinator_reviewed' || t.status === 'work_completed') &&
+              !t.customer_confirmed_working,
+          )
         } else if (statuses?.length) {
           rows = rows.filter((t) => statuses.includes(t.status))
         }
+        const rank = (t: StoredTicket) => {
+          if ((t.status === 'coordinator_reviewed' || t.status === 'work_completed') && !t.customer_confirmed_working) {
+            return 0
+          }
+          switch (t.status) {
+            case 'draft':
+              return 1
+            case 'submitted':
+              return 2
+            case 'follow_up_required':
+              return 3
+            case 'in_progress':
+              return 4
+            case 'assigned':
+              return 5
+            case 'work_completed':
+              return 6
+            case 'coordinator_reviewed':
+              return 7
+            case 'reported_to_provider':
+              return 8
+            case 'provider_confirmed':
+              return 9
+            default:
+              return 10
+          }
+        }
+        if (dateScope === 'closed_today') {
+          rows.sort((a, b) => (b.provider_confirmed_at ?? '').localeCompare(a.provider_confirmed_at ?? ''))
+        } else {
+          rows.sort((a, b) => {
+            const diff = rank(a) - rank(b)
+            if (diff !== 0) return diff
+            return b.created_at.localeCompare(a.created_at)
+          })
+        }
+        const paged = rows.slice(offset, offset + limit)
         return {
-          data: { total_count: rows.length, limit: 50, offset: 0, rows: rows.map(toListRow) },
+          data: { total_count: rows.length, limit, offset, rows: paged.map(toListRow) },
           error: null,
         }
       }
@@ -1144,13 +1200,45 @@ describe('Cross-session Fixed Internet handoff, foreground sync, Refresh, and ur
     })
   })
 
-  it('keeps Ready to report at 0 for unconfirmed legacy completion, surfaces Confirm customer service in Needs your attention, and increments Ready to report once confirmed', async () => {
+  it('keeps Ready to report at 0 for unconfirmed legacy completion, surfaces Confirm customer service in Needs your attention even with 8 drafts, and increments Ready to report once confirmed', async () => {
     backend.handleRpc('rpc_service_complete_visit', {
       p_request_id: REQ_ID,
       p_outcome: 'completed',
       p_checklist: { ont_mounted: true },
       p_work_notes: 'Submitted from older iPhone build without customer_service_confirmed.',
     })
+    // Seed 8 drafts so an 8-row preview sorted draft-first would have crowded out the unconfirmed job
+    for (let i = 1; i <= 8; i += 1) {
+      backend.tickets.push({
+        id: `44444444-4444-4444-8444-44444444010${i}`,
+        internal_code: `SRV-2026-080${i}`,
+        provider_name: 'Roke Telkom',
+        provider_reference: `RK-DRAFT-${i}`,
+        request_type: 'installation',
+        priority: 'normal',
+        site_name: `Busy Draft Site ${i}`,
+        area_label: 'Kololo',
+        status: 'draft',
+        version: 1,
+        created_at: new Date().toISOString(),
+        submitted_at: null,
+        assigned_at: null,
+        work_completed_at: null,
+        coordinator_reviewed_at: null,
+        reported_to_provider_at: null,
+        provider_confirmed_at: null,
+        provider_report_note: null,
+        provider_confirmation_note: null,
+        active_assignment_id: null,
+        lead_profile_id: null,
+        lead_name: null,
+        visit_status: 'in_progress',
+        visit_version: 1,
+        checklist: {},
+        customer_confirmed_working: false,
+        work_notes: '',
+      })
+    }
 
     const stellaQc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const stellaAuth = makeAuthValue(
@@ -1170,25 +1258,36 @@ describe('Cross-session Fixed Internet handoff, foreground sync, Refresh, and ur
       />,
     )
 
-    // Ready to report card must NOT count unconfirmed legacy job, while Needs your attention surfaces Confirm customer service
+    // Ready to report card must NOT count unconfirmed legacy job, while Needs your attention surfaces Confirm customer service ahead of all 8 drafts
     expect(await screen.findByRole('link', { name: /Ready to report.*0/i })).toBeInTheDocument()
     const attentionHeading = screen.getByRole('heading', { name: /Needs your attention/i })
     const attentionSection = attentionHeading.closest('section')!
+    expect(within(attentionSection).getByText('SRV-2026-0700')).toBeInTheDocument()
     expect(within(attentionSection).getByText('Awaiting customer confirmation')).toBeInTheDocument()
-    const confirmAttentionBtn = within(attentionSection).getByRole('button', { name: 'Confirm customer service' })
+    expect(within(attentionSection).getByRole('button', { name: 'Confirm customer service' })).toBeInTheDocument()
+    expect(within(attentionSection).getByRole('link', { name: /All awaiting confirmation \(1\)/i })).toHaveAttribute(
+      'href',
+      '/services/intake?queue=awaiting_customer_confirmation',
+    )
 
-    // Opening Ready to report queue directly must exclude the unconfirmed legacy ticket
-    fireEvent.click(screen.getByRole('link', { name: /Ready to report.*0/i }))
+    // Clicking the full confirmation queue link opens only unconfirmed completed jobs (none of the drafts)
+    fireEvent.click(within(attentionSection).getByRole('link', { name: /All awaiting confirmation \(1\)/i }))
+    expect(await screen.findByText('SRV-2026-0700')).toBeInTheDocument()
+    expect(screen.queryByText('SRV-2026-0801')).not.toBeInTheDocument()
+
+    // Return to dashboard, verify Ready to report queue excludes unconfirmed job, then open via Needs your attention
+    act(() => {
+      navStella('/dashboard')
+    })
+    fireEvent.click(await screen.findByRole('link', { name: /Ready to report.*0/i }))
     await waitFor(() => {
       expect(screen.queryByText('SRV-2026-0700')).not.toBeInTheDocument()
     })
 
-    // Return to dashboard and open ticket via Needs your attention -> Confirm customer service
     act(() => {
       navStella('/dashboard')
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm customer service' }))
-    expect(confirmAttentionBtn).toBeTruthy()
 
     expect(await screen.findByText('Awaiting customer confirmation')).toBeInTheDocument()
     expect(screen.getByText(/Customer confirmation required before reporting to provider/i)).toBeInTheDocument()
@@ -1215,13 +1314,12 @@ describe('Cross-session Fixed Internet handoff, foreground sync, Refresh, and ur
     })
     expect(screen.queryByText(/Customer confirmation required before reporting to provider/i)).not.toBeInTheDocument()
 
-    // Return to Service Desk dashboard: Ready to report increments from 0 -> 1 and Needs your attention shows Report to Provider
+    // Return to Service Desk dashboard: Ready to report increments from 0 -> 1 and confirmation link clears
     act(() => {
       navStella('/dashboard')
     })
     expect(await screen.findByRole('link', { name: /Ready to report.*1/i })).toBeInTheDocument()
-    const refreshedAttention = screen.getByRole('heading', { name: /Needs your attention/i }).closest('section')!
-    expect(within(refreshedAttention).getByRole('button', { name: 'Report to Provider' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /All awaiting confirmation/i })).not.toBeInTheDocument()
 
     // Clicking Ready to report card opens the confirmed ticket in the linked queue
     fireEvent.click(screen.getByRole('link', { name: /Ready to report.*1/i }))

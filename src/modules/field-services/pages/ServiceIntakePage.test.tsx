@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -327,6 +327,18 @@ describe('ServiceIntakePage', () => {
       true,
     )
 
+    fireEvent.click(screen.getByRole('button', { name: 'Awaiting customer confirmation' }))
+    expect(screen.getByTestId('intake-location')).toHaveTextContent(
+      '/services/intake?queue=awaiting_customer_confirmation',
+    )
+    expect(mockUseServiceRequests).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        statuses: undefined,
+        dateScope: 'awaiting_customer_confirmation',
+      }),
+      true,
+    )
+
     fireEvent.click(screen.getByRole('button', { name: 'Drafts to Submit' }))
     expect(mockUseServiceRequests).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -417,8 +429,17 @@ describe('ServiceIntakePage', () => {
 
     renderIntake('/services/intake')
 
-    expect(screen.getByText('Awaiting customer confirmation')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Confirm customer service' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Report to Provider' })).toBeInTheDocument()
+    const unconfirmedRow = screen.getByText('SRV-2026-0901').closest('div.rounded-lg')
+    if (!(unconfirmedRow instanceof HTMLElement)) {
+      throw new Error('Expected unconfirmed row element')
+    }
+    expect(within(unconfirmedRow).getByText('Awaiting customer confirmation')).toBeInTheDocument()
+    expect(within(unconfirmedRow).getByRole('button', { name: 'Confirm customer service' })).toBeInTheDocument()
+
+    const confirmedRow = screen.getByText('SRV-2026-0902').closest('div.rounded-lg')
+    if (!(confirmedRow instanceof HTMLElement)) {
+      throw new Error('Expected confirmed row element')
+    }
+    expect(within(confirmedRow).getByRole('button', { name: 'Report to Provider' })).toBeInTheDocument()
   })
 })
