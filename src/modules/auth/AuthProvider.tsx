@@ -295,7 +295,7 @@ export function AuthProvider({
     [clearProtectedCache, gateway],
   )
   const signOut = useCallback(async () => {
-    await stopPhoneNotificationsBeforeSignOut().catch(() => undefined)
+    await stopPhoneNotificationsBeforeSignOut()
     requestVersion.current += 1
     lastUserIdRef.current = null
     lastProfileIdRef.current = null

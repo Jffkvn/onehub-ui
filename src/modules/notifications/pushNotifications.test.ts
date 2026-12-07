@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   acknowledgePendingPushReadId,
+  cleanupOrphanedPushSubscriptionIfUnowned,
   clearAllPendingPushState,
   clearPendingPushNavigation,
   consumePendingPushNavigation,
@@ -346,5 +347,111 @@ describe('pushNotifications', () => {
     await clearAllPendingPushState()
     expect(store.has('/__onehub_pending_nav')).toBe(false)
     expect(store.has('/__onehub_pending_read')).toBe(false)
+  })
+
+  it('rejects sign-out when both server revoke and local unsubscribe fail or time out', async () => {
+    const unsubscribe = vi.fn().mockResolvedValue(false)
+    Object.defineProperty(window, 'Notification', {
+      value: { permission: 'granted' },
+      configurable: true,
+    })
+    Object.defineProperty(window, 'PushManager', {
+      value: function PushManager() {},
+      configurable: true,
+    })
+    const reg = {
+      pushManager: {
+        getSubscription: vi.fn().mockResolvedValue({
+          endpoint: 'https://web.push.apple.com/Q-BOTH-FAIL',
+          unsubscribe,
+        }),
+      },
+    }
+    setNavigatorProp('serviceWorker', {
+      getRegistration: vi.fn().mockResolvedValue(reg),
+    })
+
+    // Case 1: RPC rejects (network offline) AND local unsubscribe returns false
+    mockRpc.mockRejectedValueOnce(new Error('Network error'))
+    await expect(stopPhoneNotificationsBeforeSignOut(50)).rejects.toThrow(
+      /Could not disconnect phone notifications on this device/i,
+    )
+
+    // Case 2: RPC hangs past timeout AND local unsubscribe rejects
+    unsubscribe.mockRejectedValueOnce(new Error('PushService unavailable'))
+    mockRpc.mockImplementationOnce(() => new Promise(() => undefined))
+    await expect(stopPhoneNotificationsBeforeSignOut(20)).rejects.toThrow(
+      /Could not disconnect phone notifications on this device/i,
+    )
+  })
+
+  it('allows sign-out when at least one of server revoke or local unsubscribe succeeds', async () => {
+    const unsubscribe = vi.fn().mockResolvedValue(true)
+    Object.defineProperty(window, 'Notification', {
+      value: { permission: 'granted' },
+      configurable: true,
+    })
+    Object.defineProperty(window, 'PushManager', {
+      value: function PushManager() {},
+      configurable: true,
+    })
+    const reg = {
+      pushManager: {
+        getSubscription: vi.fn().mockResolvedValue({
+          endpoint: 'https://web.push.apple.com/Q-ONE-SUCCEEDS',
+          unsubscribe,
+        }),
+      },
+    }
+    setNavigatorProp('serviceWorker', {
+      getRegistration: vi.fn().mockResolvedValue(reg),
+    })
+
+    // Offline server revoke fails, but local unsubscribe succeeds -> device token invalidated
+    mockRpc.mockRejectedValueOnce(new Error('Offline'))
+    await expect(stopPhoneNotificationsBeforeSignOut(50)).resolves.toBeUndefined()
+
+    // Server revoke succeeds, even if local unsubscribe returns false -> server stops sending
+    unsubscribe.mockResolvedValueOnce(false)
+    mockRpc.mockResolvedValueOnce({ data: 1, error: null })
+    await expect(stopPhoneNotificationsBeforeSignOut(50)).resolves.toBeUndefined()
+  })
+
+  it('cleans up orphaned browser push subscriptions on login only when server reports unowned', async () => {
+    const unsubscribe = vi.fn().mockResolvedValue(true)
+    Object.defineProperty(window, 'Notification', {
+      value: { permission: 'granted' },
+      configurable: true,
+    })
+    Object.defineProperty(window, 'PushManager', {
+      value: function PushManager() {},
+      configurable: true,
+    })
+    const reg = {
+      pushManager: {
+        getSubscription: vi.fn().mockResolvedValue({
+          endpoint: 'https://web.push.apple.com/Q-ORPHAN',
+          unsubscribe,
+        }),
+      },
+    }
+    setNavigatorProp('serviceWorker', {
+      getRegistration: vi.fn().mockResolvedValue(reg),
+    })
+
+    // RPC error -> do not accidentally delete subscription
+    mockRpc.mockResolvedValueOnce({ data: null, error: { message: 'Temporary error' } })
+    expect(await cleanupOrphanedPushSubscriptionIfUnowned()).toBe(false)
+    expect(unsubscribe).not.toHaveBeenCalled()
+
+    // Owned by current user -> keep active
+    mockRpc.mockResolvedValueOnce({ data: { enabled: true, device_label: 'iPhone' }, error: null })
+    expect(await cleanupOrphanedPushSubscriptionIfUnowned()).toBe(false)
+    expect(unsubscribe).not.toHaveBeenCalled()
+
+    // Orphaned (belongs to previous account or revoked) -> unsubscribe locally
+    mockRpc.mockResolvedValueOnce({ data: { enabled: false, device_label: null }, error: null })
+    expect(await cleanupOrphanedPushSubscriptionIfUnowned()).toBe(true)
+    expect(unsubscribe).toHaveBeenCalledTimes(1)
   })
 })

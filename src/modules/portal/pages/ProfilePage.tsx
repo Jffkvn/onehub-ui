@@ -147,6 +147,8 @@ export function ProfilePage() {
     setSigningOut(true)
     try {
       await auth.signOut()
+    } catch (err) {
+      toast(extractErrMessage(err), { tone: 'danger' })
     } finally {
       setSigningOut(false)
     }

@@ -272,8 +272,11 @@ export async function clearAllPendingPushState(): Promise<void> {
   }
 }
 
+const SIGN_OUT_PUSH_TIMEOUT_MS = 5000
+
 export async function disablePhoneNotifications(
   reason: 'turned_off' | 'signed_out',
+  options?: { timeoutMs?: number },
 ): Promise<void> {
   if (reason === 'signed_out') {
     await clearAllPendingPushState()
@@ -283,13 +286,33 @@ export async function disablePhoneNotifications(
   const client = getSupabaseClient()
 
   if (reason === 'signed_out') {
-    await Promise.allSettled([
-      client.rpc('rpc_stop_my_push_subscription', {
-        p_endpoint: sub.endpoint,
-        p_reason: 'signed_out',
+    const timeoutMs = Math.max(0, options?.timeoutMs ?? SIGN_OUT_PUSH_TIMEOUT_MS)
+    const serverStopPromise = Promise.race<boolean>([
+      Promise.resolve(
+        client.rpc('rpc_stop_my_push_subscription', {
+          p_endpoint: sub.endpoint,
+          p_reason: 'signed_out',
+        }),
+      )
+        .then((res) => !((res as { error?: unknown } | null)?.error))
+        .catch(() => false),
+      new Promise<boolean>((resolve) => {
+        setTimeout(() => resolve(false), timeoutMs)
       }),
-      sub.unsubscribe(),
     ])
+    const localUnsubPromise = Promise.resolve(sub.unsubscribe())
+      .then(Boolean)
+      .catch(() => false)
+
+    const [serverStopped, localUnsubscribed] = await Promise.all([
+      serverStopPromise,
+      localUnsubPromise,
+    ])
+    if (!serverStopped && !localUnsubscribed) {
+      throw new Error(
+        'Could not disconnect phone notifications on this device. Check your connection and try signing out again.',
+      )
+    }
     return
   }
 
@@ -311,13 +334,34 @@ export async function disablePhoneNotifications(
   }
 }
 
-export async function stopPhoneNotificationsBeforeSignOut(): Promise<void> {
-  await Promise.race([
-    disablePhoneNotifications('signed_out'),
-    new Promise<void>((resolve) => {
-      setTimeout(resolve, 1500)
-    }),
-  ])
+export async function stopPhoneNotificationsBeforeSignOut(
+  timeoutMs = SIGN_OUT_PUSH_TIMEOUT_MS,
+): Promise<void> {
+  await disablePhoneNotifications('signed_out', { timeoutMs })
+}
+
+export async function cleanupOrphanedPushSubscriptionIfUnowned(): Promise<boolean> {
+  if (!isWebPushSupported() || Notification.permission !== 'granted') {
+    return false
+  }
+  const sub = await getCurrentPushSubscription().catch(() => null)
+  if (!sub) return false
+  try {
+    const client = getSupabaseClient()
+    const res = (await client.rpc('rpc_get_my_push_subscription_status', {
+      p_endpoint: sub.endpoint,
+    })) as { data: unknown; error: unknown }
+    if (res.error) return false
+    const row = res.data as { enabled?: boolean } | null
+    if (row?.enabled === false) {
+      return await Promise.resolve(sub.unsubscribe())
+        .then(Boolean)
+        .catch(() => false)
+    }
+    return false
+  } catch {
+    return false
+  }
 }
 
 export function usePhoneNotifications(identityKey: string | null | undefined) {

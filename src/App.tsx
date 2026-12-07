@@ -9,6 +9,7 @@ import { ForegroundSync } from '@/app/ForegroundSync'
 import { notificationsApi } from '@/modules/notifications/api/notifications'
 import {
   acknowledgePendingPushReadId,
+  cleanupOrphanedPushSubscriptionIfUnowned,
   clearPendingPushNavigation,
   consumePendingPushNavigation,
   extractPushNotificationId,
@@ -29,6 +30,22 @@ function PushNavigationListener() {
   const auth = useAuth()
   const qc = useQueryClient()
   const inFlightReadIdsRef = useRef<Set<string>>(new Set())
+  const lastCleanedUserIdRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (auth.status === 'unauthenticated') {
+      lastCleanedUserIdRef.current = null
+      return
+    }
+    if (
+      auth.status === 'authenticated' &&
+      auth.session?.userId &&
+      lastCleanedUserIdRef.current !== auth.session.userId
+    ) {
+      lastCleanedUserIdRef.current = auth.session.userId
+      void cleanupOrphanedPushSubscriptionIfUnowned()
+    }
+  }, [auth.session?.userId, auth.status])
 
   const flushPendingReads = useCallback(
     async (extraId?: unknown) => {

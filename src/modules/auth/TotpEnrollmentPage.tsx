@@ -117,7 +117,7 @@ export function TotpEnrollmentPage() {
             variant="ghost"
             size="md"
             onClick={() => {
-              void auth.signOut()
+              void auth.signOut().catch(() => undefined)
             }}
             className="w-full text-muted hover:text-ink"
           >

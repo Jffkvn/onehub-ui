@@ -9,6 +9,7 @@ import { roleLabels } from '@/config/modules'
 import { useProtectedIdentityScope } from '@/lib/idempotency/pendingOperations'
 import { useCompanyProfile } from '@/modules/system/companyProfile'
 import { useAuth } from '@/modules/auth/AuthProvider'
+import { useOptionalToast } from '@/components/ui/Toast'
 import { NotificationBell } from '@/modules/notifications/NotificationBell'
 import { MOCK_ROLE_PERMISSIONS } from './DevRoleSwitcher'
 import { cn } from '@/lib/utils'
@@ -138,6 +139,18 @@ export function AppShell({
       <NotificationBell onNavigate={handleNavigate} />
     ) : undefined
 
+  const toastCtx = useOptionalToast()
+  const handleSignOut = async () => {
+    try {
+      await auth.signOut()
+    } catch (err) {
+      toastCtx?.toast(
+        err instanceof Error && err.message ? err.message : 'Could not sign out right now. Please try again.',
+        { tone: 'danger' },
+      )
+    }
+  }
+
   return (
     <div
       className={cn(
@@ -156,7 +169,7 @@ export function AppShell({
           userName={userName}
           userRole={activeRoleName}
           userAvatar={userAvatar}
-          onSignOut={() => void auth.signOut()}
+          onSignOut={() => void handleSignOut()}
         />
       </div>
 
@@ -166,7 +179,7 @@ export function AppShell({
           title={phoneChrome.headerTitle}
           isTabRoot={phoneChrome.isTabRoot}
           onBack={handlePhoneBack}
-          onSignOut={monitorOnly ? () => void auth.signOut() : undefined}
+          onSignOut={monitorOnly ? () => void handleSignOut() : undefined}
           notificationSlot={notificationNode}
           actionSlot={topbarActionSlot}
         />
@@ -176,7 +189,7 @@ export function AppShell({
           userName={userName}
           userAvatar={userAvatar}
           onOpenProfile={() => handleNavigate('/profile')}
-          onSignOut={() => void auth.signOut()}
+          onSignOut={() => void handleSignOut()}
           unreadNotifications={unreadNotifications}
           notificationSlot={notificationNode}
           actionSlot={topbarActionSlot}

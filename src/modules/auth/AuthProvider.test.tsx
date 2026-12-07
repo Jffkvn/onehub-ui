@@ -1,8 +1,17 @@
+import { useState } from 'react'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider, useAuth } from './AuthProvider'
 import type { AccessContext, AuthGateway, AuthSession, FactorState } from './AuthGateway'
+
+const { mockStopPushBeforeSignOut } = vi.hoisted(() => ({
+  mockStopPushBeforeSignOut: vi.fn<() => Promise<void>>(),
+}))
+
+vi.mock('@/modules/notifications/pushNotifications', () => ({
+  stopPhoneNotificationsBeforeSignOut: () => mockStopPushBeforeSignOut(),
+}))
 
 class FakeAuthGateway implements AuthGateway {
   session: AuthSession | null = null
@@ -63,11 +72,21 @@ class FakeAuthGateway implements AuthGateway {
 
 function Consumer() {
   const auth = useAuth()
+  const [signOutError, setSignOutError] = useState<string | null>(null)
   return (
     <div>
       <span data-testid="status">{auth.status}</span>
       <span data-testid="user">{auth.access?.profile?.displayName ?? 'None'}</span>
-      <button type="button" onClick={() => void auth.signOut()}>
+      {signOutError && <span data-testid="signout-error">{signOutError}</span>}
+      <button
+        type="button"
+        onClick={() => {
+          setSignOutError(null)
+          void auth.signOut().catch((err: unknown) => {
+            setSignOutError(err instanceof Error ? err.message : 'Sign out failed')
+          })
+        }}
+      >
         Sign Out
       </button>
     </div>
@@ -75,6 +94,10 @@ function Consumer() {
 }
 
 describe('AuthProvider', () => {
+  beforeEach(() => {
+    mockStopPushBeforeSignOut.mockReset()
+    mockStopPushBeforeSignOut.mockResolvedValue(undefined)
+  })
   it('starts unauthenticated when no session exists', async () => {
     const gateway = new FakeAuthGateway()
     render(
@@ -153,5 +176,34 @@ describe('AuthProvider', () => {
     expect(queryClient.getQueryData(['portal', 'self-service-profile', 'usr_1', 0])).toBeUndefined()
     expect(queryClient.getQueryData(['hr', 'employees'])).toBeUndefined()
     expect(queryClient.getQueryData(['payroll', 'runs'])).toBeUndefined()
+  })
+
+  it('aborts sign-out and keeps session when shared-phone push disconnect fails completely', async () => {
+    const gateway = new FakeAuthGateway()
+    gateway.session = { userId: 'usr_1', email: 'test@egypro.co.ug' }
+    const gatewaySignOutSpy = vi.spyOn(gateway, 'signOut')
+    mockStopPushBeforeSignOut.mockRejectedValueOnce(
+      new Error('Could not disconnect phone notifications on this device.'),
+    )
+
+    render(
+      <AuthProvider gateway={gateway}>
+        <Consumer />
+      </AuthProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('authenticated')
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign Out' }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('signout-error').textContent).toMatch(
+        /Could not disconnect phone notifications on this device/i,
+      )
+    })
+    expect(screen.getByTestId('status').textContent).toBe('authenticated')
+    expect(gatewaySignOutSpy).not.toHaveBeenCalled()
   })
 })
