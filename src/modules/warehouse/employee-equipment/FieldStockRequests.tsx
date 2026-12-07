@@ -13,6 +13,7 @@ import { fieldStockApi, type DraftStockLine, type FieldStockAction, type FieldSt
 
 const panel = 'space-y-3 rounded-lg border border-line bg-surface p-4'
 const control = 'min-h-11 w-full min-w-0 rounded-md border border-line bg-surface px-3 text-base text-ink'
+const pickupWarehouseName = 'Egypro HQ Warehouse'
 const dateTime = new Intl.DateTimeFormat('en-UG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Kampala' })
 export const fieldStockStatusMeta: Record<
   FieldStockRequest['status'],
@@ -46,27 +47,26 @@ function optionKey(item: Pick<WarehouseItem, 'kind' | 'item_key'>) {
   return JSON.stringify([item.kind, item.item_key])
 }
 
-function RequestComposer({ scope, catalog, allowance, onClose, onSaved }: {
+function RequestComposer({ scope, warehouseId, catalog, allowance, onClose, onSaved }: {
   scope: IdentityScopeRef
+  warehouseId: string
   catalog: WarehouseItem[]
   allowance: number
   onClose: () => void
   onSaved: () => void
 }) {
-  const [warehouse, setWarehouse] = useState(catalog[0]?.warehouse_id ?? '')
   const [item, setItem] = useState('')
   const [quantity, setQuantity] = useState('1')
   const [lines, setLines] = useState<DraftStockLine[]>([])
   const [issue, setIssue] = useState('')
   const [requestId, setRequestId] = useState(() => crypto.randomUUID())
   const queryClient = useQueryClient()
-  const warehouses = Array.from(new Map(catalog.map(({ warehouse_id, warehouse_name }) => [warehouse_id, warehouse_name])))
-  const options = catalog.filter((row) => row.warehouse_id === warehouse && !lines.some((line) => optionKey(line) === optionKey(row)))
+  const options = catalog.filter((row) => !lines.some((line) => optionKey(line) === optionKey(row)))
   const selected = options.find((row) => optionKey(row) === item)
   const remaining = Math.max(0, allowance - lines.reduce((sum, line) => sum + (line.kind === 'router' ? line.quantity : 0), 0))
   const validation = selected ? validateFieldQuantity(quantity, selected.available, selected.kind === 'router' ? remaining : null) : ''
   const submitRequest = useMutation({
-    mutationFn: (submitted: DraftStockLine[]) => fieldStockApi(scope).submit(requestId, warehouse, submitted),
+    mutationFn: (submitted: DraftStockLine[]) => fieldStockApi(scope).submit(requestId, warehouseId, submitted),
     onSuccess: onSaved,
     onError: () => void queryClient.invalidateQueries({ queryKey: ['field-stock'] }),
   })
@@ -98,13 +98,10 @@ function RequestComposer({ scope, catalog, allowance, onClose, onSaved }: {
 
   return <Dialog open onOpenChange={(open) => { if (!open && !submitRequest.isPending) onClose() }} title="Request from warehouse">
     <form className="space-y-4" onSubmit={submit}>
-      <label className="block space-y-1 text-sm font-medium">
-        <span>Pickup warehouse</span>
-        <select className={control} value={warehouse} disabled={!!lines.length || submitRequest.isPending}
-          onChange={(event) => { setWarehouse(event.target.value); setItem(''); setRequestId(crypto.randomUUID()) }}>
-          {warehouses.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
-      </label>
+      <dl className="space-y-1 text-sm">
+        <dt className="font-medium">Pickup warehouse</dt>
+        <dd className="text-base text-ink">{pickupWarehouseName}</dd>
+      </dl>
       <label className="block space-y-1 text-sm font-medium">
         <span>Equipment</span>
         <select className={control} value={item} disabled={submitRequest.isPending}
@@ -121,7 +118,7 @@ function RequestComposer({ scope, catalog, allowance, onClose, onSaved }: {
         </select>
       </label>
       {selected && <div className="space-y-2">
-        <p className="text-sm font-medium text-ink">{selected.available} {selected.unit} available at {selected.warehouse_name}.</p>
+        <p className="text-sm font-medium text-ink">{selected.available} {selected.unit} available.</p>
         {selected.kind === 'router' && (
           <p className="text-sm text-soft">
             Remaining router allowance: <strong className="text-ink">{remaining}</strong> of 5
@@ -138,7 +135,7 @@ function RequestComposer({ scope, catalog, allowance, onClose, onSaved }: {
       </div>}
       {lines.length > 0 && <ul aria-label="Items in this request" className="divide-y divide-line">
         {lines.map((line) => {
-          const current = catalog.find((row) => row.warehouse_id === warehouse && optionKey(row) === optionKey(line))
+          const current = catalog.find((row) => optionKey(row) === optionKey(line))
           return <li key={optionKey(line)} className="flex items-center justify-between gap-2 py-2 text-sm">
             <span className="break-words">{line.quantity} × {current?.name ?? line.item_key}</span>
             <Button type="button" size="sm" variant="outline" disabled={submitRequest.isPending}
@@ -242,7 +239,7 @@ export function FieldStockRequests({ scope, manage = false, canIssue = false, ca
 }) {
   const [searchParams] = useSearchParams()
   const highlightedRequestId = searchParams.get('request')
-  const [composing, setComposing] = useState(false)
+  const [requestWarehouseId, setRequestWarehouseId] = useState<string>()
   const [selectedAction, setSelectedAction] = useState<{ request: FieldStockRequest; action: FieldStockAction }>()
   const [notice, setNotice] = useState('')
   const client = useQueryClient()
@@ -254,6 +251,7 @@ export function FieldStockRequests({ scope, manage = false, canIssue = false, ca
     refetchIntervalInBackground: false,
   })
   const catalog = query.data?.catalog ?? []
+  const pickupWarehouseId = catalog.find((row) => row.warehouse_name === pickupWarehouseName)?.warehouse_id
   const listedRequests = query.data?.requests ?? []
   const focusedRequest = query.data?.focused_request ?? null
   const requests = focusedRequest && !listedRequests.some((row) => row.id === focusedRequest.id)
@@ -290,8 +288,8 @@ export function FieldStockRequests({ scope, manage = false, canIssue = false, ca
             variant="primary"
             size="lg"
             className="min-h-11 shrink-0"
-            disabled={!catalog.length}
-            onClick={() => { setComposing(true); void query.refetch() }}
+            disabled={!pickupWarehouseId}
+            onClick={() => { setRequestWarehouseId(pickupWarehouseId); void query.refetch() }}
           >
             Request from warehouse
           </Button>
@@ -300,7 +298,7 @@ export function FieldStockRequests({ scope, manage = false, canIssue = false, ca
       {query.isPending && <p role="status" className="text-sm text-muted">{manage ? 'Loading requests…' : 'Checking warehouse stock…'}</p>}
       {query.error && <p role="alert" className="text-sm text-rose-600">{query.error.message}{' '}
         <button type="button" className="underline" onClick={() => void query.refetch()}>Retry</button></p>}
-      {!manage && query.data && !catalog.length && <p className="text-sm text-muted">The warehouse has no equipment available to request.</p>}
+      {!manage && query.data && !pickupWarehouseId && <p className="text-sm text-muted">{pickupWarehouseName} has no equipment available to request.</p>}
       {!manage && <Link className="inline-block text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-400" to="/services/my-float">View issued routers and returns</Link>}
       {notice && <p role="status" className="text-sm font-medium text-emerald-700 dark:text-emerald-400">{notice}</p>}
     </div>
@@ -340,8 +338,10 @@ export function FieldStockRequests({ scope, manage = false, canIssue = false, ca
         </div>}
       </article>
     })}
-    {composing && query.data && <RequestComposer scope={scope} catalog={catalog} allowance={query.data.router_allowance}
-      onClose={() => setComposing(false)} onSaved={() => { setComposing(false); setNotice('Request sent to the warehouse.'); refresh() }} />}
+    {requestWarehouseId && query.data && <RequestComposer scope={scope} warehouseId={requestWarehouseId}
+      catalog={catalog.filter((row) => row.warehouse_id === requestWarehouseId)} allowance={query.data.router_allowance}
+      onClose={() => setRequestWarehouseId(undefined)}
+      onSaved={() => { setRequestWarehouseId(undefined); setNotice('Request sent to the warehouse.'); refresh() }} />}
     {selectedAction && <FieldStockActionDialog scope={scope} {...selectedAction} onClose={() => setSelectedAction(undefined)}
       onSaved={(status) => { setSelectedAction(undefined); setNotice(fieldStockStatusMeta[status].label); refresh() }} />}
   </section>

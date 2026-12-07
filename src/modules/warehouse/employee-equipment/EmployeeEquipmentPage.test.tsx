@@ -10,6 +10,7 @@ const actor = '71290000-0000-4000-8000-000000000001'
 const requestId = '71290000-0000-4000-8000-000000000031'
 const toolId = '71290000-0000-4000-8000-000000000023'
 const stockId = '71290000-0000-4000-8000-000000000041'
+const demoDepot = { warehouse_id: '71290000-0000-4000-8000-000000000042', warehouse_name: 'Demo Depot' }
 const { rpc, storageFrom, from } = vi.hoisted(() => ({ rpc: vi.fn(), storageFrom: vi.fn(), from: vi.fn() }))
 let permissions: string[]
 let roleKeys: string[]
@@ -106,8 +107,9 @@ it('hands warehouse staff off to the existing stock request for approval and iss
 it('lets a technician send a router, tool and consumable together from My Equipment', async () => {
   roleKeys = ['service_technician']
   permissions.push('service_visits.work_assigned')
-  const depot = { warehouse_id: stockId, warehouse_name: 'HQ Warehouse' }
+  const depot = { warehouse_id: stockId, warehouse_name: 'Egypro HQ Warehouse' }
   const catalog = [
+    { ...demoDepot, kind: 'router', item_key: 'Demo router', name: 'Demo router', unit: 'units', available: 6 },
     { ...depot, kind: 'router', item_key: 'Fiber router', name: 'Fiber router', unit: 'units', available: 2 },
     { ...depot, kind: 'tool', item_key: 'Drill', name: 'Drill', unit: 'units', available: 3 },
     { ...depot, kind: 'material', item_key: toolId, name: 'Cable ties', unit: 'packs', available: 12 },
@@ -126,6 +128,9 @@ it('lets a technician send a router, tool and consumable together from My Equipm
   fireEvent.click(requestButton)
   const form = within(screen.getByRole('dialog'))
   expect(form.queryByLabelText('Category')).not.toBeInTheDocument()
+  expect(form.queryByRole('combobox', { name: 'Pickup warehouse' })).not.toBeInTheDocument()
+  expect(form.getByText('Egypro HQ Warehouse')).toBeVisible()
+  expect(form.queryByRole('option', { name: /demo router/i })).not.toBeInTheDocument()
   const item = form.getByLabelText('Equipment')
   fireEvent.change(item, { target: { value: JSON.stringify(['router', 'Fiber router']) } })
   fireEvent.change(form.getByLabelText('Quantity'), { target: { value: '3' } })
@@ -146,10 +151,30 @@ it('lets a technician send a router, tool and consumable together from My Equipm
   })
 })
 
+it('keeps equipment requests unavailable when stock is only at a demo depot', async () => {
+  roleKeys = ['service_technician']
+  permissions.push('service_visits.work_assigned')
+  const catalog = [
+    { ...demoDepot, kind: 'router', item_key: 'Demo router', name: 'Demo router', unit: 'units', available: 6 },
+  ]
+  rpc.mockImplementation((name: string) => ({
+    abortSignal: () => Promise.resolve({
+      error: null,
+      data: name === 'rpc_read_field_stock'
+        ? { catalog, requests: [], router_allowance: 5 }
+        : { linked: true, requests: [], issued: [], total: 0 },
+    }),
+  }))
+
+  mount()
+  await screen.findByText('Egypro HQ Warehouse has no equipment available to request.')
+  expect(screen.getByRole('button', { name: 'Request from warehouse' })).toBeDisabled()
+})
+
 it('groups technician issued equipment by model, highlights ?request=, and enforces 5-router limit wording', async () => {
   roleKeys = ['service_technician']
   permissions.push('service_visits.work_assigned')
-  const depot = { warehouse_id: stockId, warehouse_name: 'Kampala Central' }
+  const depot = { warehouse_id: stockId, warehouse_name: 'Egypro HQ Warehouse' }
   rpc.mockImplementation((name: string) => {
     if (name === 'rpc_read_field_stock') {
       return {
