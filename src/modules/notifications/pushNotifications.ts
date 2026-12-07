@@ -152,19 +152,76 @@ export async function enablePhoneNotifications(): Promise<PhoneNotificationState
   return 'on'
 }
 
+const PUSH_NAV_CACHE = 'onehub-push-nav'
+const PUSH_NAV_KEY = '/__onehub_pending_nav'
+const PUSH_NAV_TTL_MS = 60_000
+
+export async function consumePendingPushNavigation(): Promise<string | null> {
+  if (typeof caches === 'undefined') return null
+  try {
+    const cache = await caches.open(PUSH_NAV_CACHE)
+    const match = await cache.match(PUSH_NAV_KEY)
+    if (!match) return null
+    await cache.delete(PUSH_NAV_KEY)
+    const parsed = (await match.json()) as { path?: unknown; ts?: unknown } | null
+    const path = typeof parsed?.path === 'string' ? parsed.path.trim() : ''
+    const ts = typeof parsed?.ts === 'number' ? parsed.ts : 0
+    if (!path || !path.startsWith('/') || path.startsWith('//')) return null
+    const ageMs = Date.now() - ts
+    if (ageMs > PUSH_NAV_TTL_MS || ageMs < -5_000) return null
+    return path
+  } catch {
+    return null
+  }
+}
+
+export async function clearPendingPushNavigation(): Promise<void> {
+  if (typeof caches === 'undefined') return
+  try {
+    const cache = await caches.open(PUSH_NAV_CACHE)
+    await cache.delete(PUSH_NAV_KEY)
+  } catch {
+    // Ignore storage cleanup errors
+  }
+}
+
 export async function disablePhoneNotifications(
   reason: 'turned_off' | 'signed_out',
 ): Promise<void> {
+  if (reason === 'signed_out') {
+    await clearPendingPushNavigation()
+  }
   const sub = await getCurrentPushSubscription().catch(() => null)
   if (!sub) return
   const client = getSupabaseClient()
-  await Promise.allSettled([
-    client.rpc('rpc_stop_my_push_subscription', {
-      p_endpoint: sub.endpoint,
-      p_reason: reason,
-    }),
-    sub.unsubscribe(),
-  ])
+
+  if (reason === 'signed_out') {
+    await Promise.allSettled([
+      client.rpc('rpc_stop_my_push_subscription', {
+        p_endpoint: sub.endpoint,
+        p_reason: 'signed_out',
+      }),
+      sub.unsubscribe(),
+    ])
+    return
+  }
+
+  const res = (await client.rpc('rpc_stop_my_push_subscription', {
+    p_endpoint: sub.endpoint,
+    p_reason: 'turned_off',
+  })) as { error: unknown }
+  if (res.error) {
+    throw new Error(
+      'Could not turn off phone notifications on the server. Check your connection and try again.',
+    )
+  }
+
+  const unsubscribed = await sub.unsubscribe().catch(() => false)
+  if (!unsubscribed) {
+    throw new Error(
+      'Server alerts were stopped, but this device could not clear its local subscription. Tap Turn off again.',
+    )
+  }
 }
 
 export async function stopPhoneNotificationsBeforeSignOut(): Promise<void> {
@@ -237,10 +294,11 @@ export function usePhoneNotifications(identityKey: string | null | undefined) {
       setState('off')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not turn off phone notifications.')
+      await refresh()
     } finally {
       setBusy(false)
     }
-  }, [])
+  }, [refresh])
 
   return { state, busy, error, enable, disable, refresh }
 }

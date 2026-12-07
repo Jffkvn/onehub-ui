@@ -53,6 +53,17 @@ self.addEventListener('notificationclick', (event) => {
 
   event.waitUntil(
     (async () => {
+      try {
+        const cache = await caches.open('onehub-push-nav')
+        await cache.put(
+          '/__onehub_pending_nav',
+          new Response(JSON.stringify({ path: safePath, ts: Date.now() }), {
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+      } catch {
+        // Ignore Cache Storage errors and still focus or open window
+      }
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       const openWindow = windows.find((win) => win.url.startsWith(self.location.origin))
       if (openWindow) {

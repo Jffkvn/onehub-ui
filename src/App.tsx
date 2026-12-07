@@ -6,6 +6,10 @@ import { AuthProvider } from '@/modules/auth/AuthProvider'
 import { AppRouter } from '@/app/router'
 import { AppUpdatePrompt } from '@/app/AppUpdatePrompt'
 import { ForegroundSync } from '@/app/ForegroundSync'
+import {
+  clearPendingPushNavigation,
+  consumePendingPushNavigation,
+} from '@/modules/notifications/pushNotifications'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -19,15 +23,46 @@ const queryClient = new QueryClient({
 function PushNavigationListener() {
   const navigate = useNavigate()
   useEffect(() => {
-    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return undefined
+    const checkPending = () => {
+      void consumePendingPushNavigation().then((path) => {
+        if (path) {
+          void navigate(path)
+        }
+      })
+    }
+
+    checkPending()
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkPending()
+      }
+    }
+
+    window.addEventListener('focus', checkPending)
+    window.addEventListener('pageshow', checkPending)
+    document.addEventListener('visibilitychange', onVisibility)
+
+    const hasSw = typeof navigator !== 'undefined' && 'serviceWorker' in navigator
     const onMessage = (event: MessageEvent) => {
       const data = event.data as { type?: unknown; path?: unknown } | null
       if (data?.type !== 'ONEHUB_NAVIGATE' || typeof data.path !== 'string') return
       if (!data.path.startsWith('/') || data.path.startsWith('//')) return
+      void clearPendingPushNavigation()
       void navigate(data.path)
     }
-    navigator.serviceWorker.addEventListener('message', onMessage)
-    return () => navigator.serviceWorker.removeEventListener('message', onMessage)
+    if (hasSw) {
+      navigator.serviceWorker.addEventListener('message', onMessage)
+    }
+
+    return () => {
+      window.removeEventListener('focus', checkPending)
+      window.removeEventListener('pageshow', checkPending)
+      document.removeEventListener('visibilitychange', onVisibility)
+      if (hasSw) {
+        navigator.serviceWorker.removeEventListener('message', onMessage)
+      }
+    }
   }, [navigate])
   return null
 }

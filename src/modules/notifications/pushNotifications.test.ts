@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  consumePendingPushNavigation,
+  disablePhoneNotifications,
   enablePhoneNotifications,
   getPhoneNotificationState,
   stopPhoneNotificationsBeforeSignOut,
@@ -174,5 +176,101 @@ describe('pushNotifications', () => {
       p_reason: 'signed_out',
     })
     expect(unsubscribe).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps local subscription and throws when manual Turn off fails server cleanup', async () => {
+    const unsubscribe = vi.fn().mockResolvedValue(true)
+    Object.defineProperty(window, 'Notification', {
+      value: { permission: 'granted' },
+      configurable: true,
+    })
+    Object.defineProperty(window, 'PushManager', {
+      value: function PushManager() {},
+      configurable: true,
+    })
+    const reg = {
+      pushManager: {
+        getSubscription: vi.fn().mockResolvedValue({
+          endpoint: 'https://web.push.apple.com/Q-TURNOFF-FAIL',
+          unsubscribe,
+        }),
+      },
+    }
+    setNavigatorProp('serviceWorker', {
+      getRegistration: vi.fn().mockResolvedValue(reg),
+    })
+    mockRpc.mockResolvedValue({ data: null, error: { message: 'Network down' } })
+
+    await expect(disablePhoneNotifications('turned_off')).rejects.toThrow(
+      /Could not turn off phone notifications on the server/i,
+    )
+    expect(unsubscribe).not.toHaveBeenCalled()
+  })
+
+  it('throws when browser unsubscribe returns false during manual Turn off', async () => {
+    const unsubscribe = vi.fn().mockResolvedValue(false)
+    Object.defineProperty(window, 'Notification', {
+      value: { permission: 'granted' },
+      configurable: true,
+    })
+    Object.defineProperty(window, 'PushManager', {
+      value: function PushManager() {},
+      configurable: true,
+    })
+    const reg = {
+      pushManager: {
+        getSubscription: vi.fn().mockResolvedValue({
+          endpoint: 'https://web.push.apple.com/Q-UNSUB-FALSE',
+          unsubscribe,
+        }),
+      },
+    }
+    setNavigatorProp('serviceWorker', {
+      getRegistration: vi.fn().mockResolvedValue(reg),
+    })
+    mockRpc.mockResolvedValue({ data: 1, error: null })
+
+    await expect(disablePhoneNotifications('turned_off')).rejects.toThrow(
+      /could not clear its local subscription/i,
+    )
+    expect(unsubscribe).toHaveBeenCalledTimes(1)
+  })
+
+  it('consumes and clears pending wake-up navigation from Cache Storage while rejecting expired or external paths', async () => {
+    const store = new Map<string, Response>()
+    const fakeCache = {
+      match: vi.fn((k: string) => Promise.resolve(store.get(k))),
+      put: vi.fn((k: string, res: Response) => {
+        store.set(k, res)
+        return Promise.resolve()
+      }),
+      delete: vi.fn((k: string) => Promise.resolve(store.delete(k))),
+    }
+    Object.defineProperty(window, 'caches', {
+      value: { open: vi.fn().mockResolvedValue(fakeCache) },
+      configurable: true,
+    })
+
+    // Valid recent warehouse request wake-up target
+    await fakeCache.put(
+      '/__onehub_pending_nav',
+      new Response(JSON.stringify({ path: '/inventory/requests?request=fs-123', ts: Date.now() })),
+    )
+    expect(await consumePendingPushNavigation()).toBe('/inventory/requests?request=fs-123')
+    expect(await consumePendingPushNavigation()).toBeNull()
+
+    // Expired (>60s) wake-up target is discarded
+    await fakeCache.put(
+      '/__onehub_pending_nav',
+      new Response(JSON.stringify({ path: '/services/requests/r1', ts: Date.now() - 120_000 })),
+    )
+    expect(await consumePendingPushNavigation()).toBeNull()
+
+    // External URL is rejected
+    await fakeCache.put(
+      '/__onehub_pending_nav',
+      new Response(JSON.stringify({ path: 'https://evil.example/phish', ts: Date.now() })),
+    )
+    expect(await consumePendingPushNavigation()).toBeNull()
   })
 })
