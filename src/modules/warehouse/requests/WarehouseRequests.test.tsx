@@ -39,16 +39,20 @@ vi.mock('@/modules/auth/AuthProvider', () => ({
 vi.mock('@/lib/supabase/client', () => ({ getSupabaseClient: () => ({ rpc, from }) }))
 
 function mountEntry(entry: string) {
-  return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={[entry]}>
-        <Routes>
-          <Route path="/inventory/requests" element={<WarehouseRequestsPage />} />
-          <Route path="/inventory/requests/:requestId" element={<WarehouseRequestDetailPage />} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  )
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return {
+    queryClient,
+    ...render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[entry]}>
+          <Routes>
+            <Route path="/inventory/requests" element={<WarehouseRequestsPage />} />
+            <Route path="/inventory/requests/:requestId" element={<WarehouseRequestDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    ),
+  }
 }
 
 function mount(id?: string) {
@@ -526,5 +530,115 @@ describe('warehouse requests', () => {
       p_limit: 50,
       p_offset: 0,
     })
+  })
+
+  it('recovers cleanly when a live refresh empties page two instead of stranding Ruth', async () => {
+    permissions = ['inventory.read', 'inventory.issue']
+    role = 'warehouse_manager'
+    const lineId = 'e9000000-0000-4000-8000-000000000101'
+    let totalMatching = 51
+
+    rpc.mockImplementation((name: string, args?: Record<string, unknown>) => {
+      if (name === 'rpc_list_stock_requests') {
+        return Promise.resolve({ error: null, data: [] })
+      }
+      if (name === 'rpc_read_field_stock') {
+        const offset = typeof args?.p_offset === 'number' ? args.p_offset : 0
+        if (offset >= 50) {
+          const rows = totalMatching > 50
+            ? [{
+                id: 'e9000000-0000-4000-8000-000000000051',
+                warehouse_id: fixtures.warehouse,
+                warehouse_name: 'Kampala Central',
+                requester_name: 'Last Page Two Tech',
+                status: 'requested',
+                finance_value: null,
+                created_at: '2026-12-03T08:00:00Z',
+                approved_at: null,
+                handed_over_at: null,
+                lines: [{ id: lineId, kind: 'router', item_key: 'Huawei', name: 'Huawei HG8245H5', quantity: 1, serials: [] }],
+              }]
+            : []
+          return {
+            abortSignal: () => Promise.resolve({
+              error: null,
+              data: {
+                catalog: [],
+                router_allowance: 5,
+                total_count: totalMatching,
+                limit: 50,
+                offset,
+                has_more: false,
+                pending_count: totalMatching,
+                requests: rows,
+              },
+            }),
+          } as unknown as Promise<{ data: unknown; error: null }>
+        }
+        const count = Math.min(50, totalMatching)
+        return {
+          abortSignal: () => Promise.resolve({
+            error: null,
+            data: {
+              catalog: [],
+              router_allowance: 5,
+              total_count: totalMatching,
+              limit: 50,
+              offset: 0,
+              has_more: totalMatching > 50,
+              pending_count: totalMatching,
+              requests: Array.from({ length: count }, (_, idx) => ({
+                id: `e9000000-0000-4000-8000-00000000${String(idx + 1).padStart(4, '0')}`,
+                warehouse_id: fixtures.warehouse,
+                warehouse_name: 'Kampala Central',
+                requester_name: idx === 0 ? 'Page One Anchor Tech' : `Pending Tech ${idx + 1}`,
+                status: 'requested',
+                finance_value: null,
+                created_at: '2026-12-04T08:00:00Z',
+                approved_at: null,
+                handed_over_at: null,
+                lines: [{ id: lineId, kind: 'router', item_key: 'Huawei', name: 'Huawei HG8245H5', quantity: 1, serials: [] }],
+              })),
+            },
+          }),
+        } as unknown as Promise<{ data: unknown; error: null }>
+      }
+      return Promise.resolve({ error: null, data: null })
+    })
+
+    const { queryClient } = mountEntry('/inventory/requests')
+    expect(await screen.findByText('Page One Anchor Tech')).toBeInTheDocument()
+
+    // Move to page 2 where one last item exists
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(await screen.findByText('Last Page Two Tech')).toBeInTheDocument()
+
+    // Live refresh removes the last item on page 2 while 50 remain on page 1 -> automatically returns to page 1
+    totalMatching = 50
+    await queryClient.invalidateQueries({ queryKey: ['field-stock'] })
+    expect(await screen.findByText('Page One Anchor Tech')).toBeInTheDocument()
+    expect(screen.queryByText('No requests match these filters.')).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
+    })
+
+    // Move back to a transiently empty page 2 with totalMatching = 0 -> Previous stays visible & enabled
+    totalMatching = 51
+    await queryClient.invalidateQueries({ queryKey: ['field-stock'] })
+    expect(await screen.findByText('Showing 1–50 of 51 technician requests')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(await screen.findByText('Last Page Two Tech')).toBeInTheDocument()
+
+    totalMatching = 0
+    await queryClient.invalidateQueries({ queryKey: ['field-stock'] })
+    expect(await screen.findByText('No stock requests yet.')).toBeInTheDocument()
+    const prevBtn = screen.getByRole('button', { name: 'Previous' })
+    expect(prevBtn).toBeEnabled()
+    fireEvent.click(prevBtn)
+    await waitFor(() => expect(rpc).toHaveBeenLastCalledWith('rpc_read_field_stock', {
+      p_manage: true,
+      p_limit: 50,
+      p_offset: 0,
+    }))
   })
 })

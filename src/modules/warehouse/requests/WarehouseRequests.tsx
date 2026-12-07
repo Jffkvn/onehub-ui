@@ -497,6 +497,26 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
     sourceFilter !== 'project' &&
     (fieldTotalCount > FIELD_PAGE_SIZE || fieldPage > 0)
 
+  useEffect(() => {
+    if (
+      fieldPage > 0 &&
+      !fieldQuery.isPending &&
+      !fieldQuery.isFetching &&
+      !fieldQuery.isPlaceholderData &&
+      listedFieldRequests.length === 0 &&
+      fieldTotalCount > 0
+    ) {
+      setFieldPage(Math.max(0, Math.ceil(fieldTotalCount / FIELD_PAGE_SIZE) - 1))
+    }
+  }, [
+    fieldPage,
+    fieldQuery.isPending,
+    fieldQuery.isFetching,
+    fieldQuery.isPlaceholderData,
+    listedFieldRequests.length,
+    fieldTotalCount,
+  ])
+
   function refreshAll() {
     void queryClient.invalidateQueries({ queryKey: ['field-stock'] })
     void queryClient.invalidateQueries({ queryKey: ['warehouse'] })
@@ -653,28 +673,84 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
       )}
 
       {(!projectQuery.isPending && (!canManageFieldStock || !fieldQuery.isPending)) && (
-        visible.length ? (
-          <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-            <table className="min-w-full divide-y divide-line text-left text-sm" aria-label="Stock Requests">
-              <thead className="bg-canvas text-xs font-semibold uppercase tracking-wide text-soft">
-                <tr>
-                  <th scope="col" className="px-4 py-3">Request</th>
-                  <th scope="col" className="px-4 py-3">Items &amp; Serials</th>
-                  <th scope="col" className="px-4 py-3">Status</th>
-                  <th scope="col" className="px-4 py-3">Date</th>
-                  <th scope="col" className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {visible.map((row) => {
-                  const isFocused = focusedRequestId === row.id
-                  if (row.kind === 'field') {
+        <div className="space-y-3">
+          {visible.length ? (
+            <div className="overflow-x-auto rounded-lg border border-line bg-surface">
+              <table className="min-w-full divide-y divide-line text-left text-sm" aria-label="Stock Requests">
+                <thead className="bg-canvas text-xs font-semibold uppercase tracking-wide text-soft">
+                  <tr>
+                    <th scope="col" className="px-4 py-3">Request</th>
+                    <th scope="col" className="px-4 py-3">Items &amp; Serials</th>
+                    <th scope="col" className="px-4 py-3">Status</th>
+                    <th scope="col" className="px-4 py-3">Date</th>
+                    <th scope="col" className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {visible.map((row) => {
+                    const isFocused = focusedRequestId === row.id
+                    if (row.kind === 'field') {
+                      const req = row.request
+                      const meta = fieldStockStatusMeta[req.status]
+                      const actions = getFieldRequestActions(req, canIssue, canApprove)
+                      return (
+                        <tr
+                          key={`field-${req.id}`}
+                          id={`stock-request-row-${req.id}`}
+                          data-highlighted-request={isFocused ? 'true' : undefined}
+                          className={cn(isFocused && 'bg-emerald-tint/30')}
+                        >
+                          <td className="align-top px-4 py-3">
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold text-ink">
+                                  {req.requester_name ?? 'Technician'}
+                                </span>
+                                <span className="rounded bg-canvas px-1.5 py-0.5 text-[11px] font-medium text-soft border border-line">
+                                  Technician
+                                </span>
+                              </div>
+                              <p className="text-xs text-soft">{req.warehouse_name}</p>
+                            </div>
+                          </td>
+                          <td className="align-top px-4 py-3">
+                            <ul className="space-y-1.5 text-ink">
+                              {req.lines.map((line) => (
+                                <li key={line.id}>
+                                  <span className="font-medium">{line.quantity} × {line.name}</span>
+                                  <SerialNumberList serials={line.serials} />
+                                </li>
+                              ))}
+                            </ul>
+                          </td>
+                          <td className="align-top px-4 py-3">
+                            <StatusPill tone={meta.tone}>{meta.label}</StatusPill>
+                          </td>
+                          <td className="align-top whitespace-nowrap px-4 py-3 text-xs text-soft">
+                            {dateFormat.format(new Date(req.created_at))}
+                          </td>
+                          <td className="align-top px-4 py-3">
+                            <div className="flex flex-wrap justify-end gap-2">
+                              {actions.map((action) => (
+                                <Button
+                                  key={action}
+                                  size="sm"
+                                  variant={action === 'approve' || action === 'handover' ? 'primary' : 'outline'}
+                                  onClick={() => setSelectedFieldAction({ request: req, action })}
+                                >
+                                  {fieldStockActionLabels[action]}
+                                </Button>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    }
+
                     const req = row.request
-                    const meta = fieldStockStatusMeta[req.status]
-                    const actions = getFieldRequestActions(req, canIssue, canApprove)
                     return (
                       <tr
-                        key={`field-${req.id}`}
+                        key={`project-${req.id}`}
                         id={`stock-request-row-${req.id}`}
                         data-highlighted-request={isFocused ? 'true' : undefined}
                         className={cn(isFocused && 'bg-emerald-tint/30')}
@@ -682,137 +758,83 @@ function RequestQueue({ scope, canRequest, canIssue, canApprove, assignedProject
                         <td className="align-top px-4 py-3">
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-semibold text-ink">
-                                {req.requester_name ?? 'Technician'}
-                              </span>
+                              <Link
+                                to={requestPath + '/' + req.id}
+                                className="font-semibold text-ink hover:text-emerald hover:underline focus-visible:outline-emerald"
+                              >
+                                {req.project_name}
+                              </Link>
                               <span className="rounded bg-canvas px-1.5 py-0.5 text-[11px] font-medium text-soft border border-line">
-                                Technician
+                                Project stock
                               </span>
                             </div>
-                            <p className="text-xs text-soft">{req.warehouse_name}</p>
+                            <p className="text-xs text-soft">{req.requester_name ?? 'Requester unavailable'}</p>
                           </div>
                         </td>
-                        <td className="align-top px-4 py-3">
-                          <ul className="space-y-1.5 text-ink">
-                            {req.lines.map((line) => (
-                              <li key={line.id}>
-                                <span className="font-medium">{line.quantity} × {line.name}</span>
-                                <SerialNumberList serials={line.serials} />
-                              </li>
-                            ))}
-                          </ul>
+                        <td className="align-top px-4 py-3 text-ink">
+                          <span className="text-xs text-soft">
+                            Est. {moneyFormat.format(req.total_estimated_value)}
+                          </span>
                         </td>
                         <td className="align-top px-4 py-3">
-                          <StatusPill tone={meta.tone}>{meta.label}</StatusPill>
+                          <RequestStatus request={req} />
                         </td>
                         <td className="align-top whitespace-nowrap px-4 py-3 text-xs text-soft">
                           {dateFormat.format(new Date(req.created_at))}
                         </td>
-                        <td className="align-top px-4 py-3">
-                          <div className="flex flex-wrap justify-end gap-2">
-                            {actions.map((action) => (
-                              <Button
-                                key={action}
-                                size="sm"
-                                variant={action === 'approve' || action === 'handover' ? 'primary' : 'outline'}
-                                onClick={() => setSelectedFieldAction({ request: req, action })}
-                              >
-                                {fieldStockActionLabels[action]}
-                              </Button>
-                            ))}
-                          </div>
+                        <td className="align-top px-4 py-3 text-right">
+                          <Link
+                            to={requestPath + '/' + req.id}
+                            className="inline-flex min-h-9 items-center rounded-md border border-line bg-canvas px-3 text-xs font-semibold text-ink hover:border-emerald"
+                          >
+                            Open request
+                          </Link>
                         </td>
                       </tr>
                     )
-                  }
-
-                  const req = row.request
-                  return (
-                    <tr
-                      key={`project-${req.id}`}
-                      id={`stock-request-row-${req.id}`}
-                      data-highlighted-request={isFocused ? 'true' : undefined}
-                      className={cn(isFocused && 'bg-emerald-tint/30')}
-                    >
-                      <td className="align-top px-4 py-3">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Link
-                              to={requestPath + '/' + req.id}
-                              className="font-semibold text-ink hover:text-emerald hover:underline focus-visible:outline-emerald"
-                            >
-                              {req.project_name}
-                            </Link>
-                            <span className="rounded bg-canvas px-1.5 py-0.5 text-[11px] font-medium text-soft border border-line">
-                              Project stock
-                            </span>
-                          </div>
-                          <p className="text-xs text-soft">{req.requester_name ?? 'Requester unavailable'}</p>
-                        </div>
-                      </td>
-                      <td className="align-top px-4 py-3 text-ink">
-                        <span className="text-xs text-soft">
-                          Est. {moneyFormat.format(req.total_estimated_value)}
-                        </span>
-                      </td>
-                      <td className="align-top px-4 py-3">
-                        <RequestStatus request={req} />
-                      </td>
-                      <td className="align-top whitespace-nowrap px-4 py-3 text-xs text-soft">
-                        {dateFormat.format(new Date(req.created_at))}
-                      </td>
-                      <td className="align-top px-4 py-3 text-right">
-                        <Link
-                          to={requestPath + '/' + req.id}
-                          className="inline-flex min-h-9 items-center rounded-md border border-line bg-canvas px-3 text-xs font-semibold text-ink hover:border-emerald"
-                        >
-                          Open request
-                        </Link>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-            {showFieldPagination && (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-canvas/60 px-4 py-3 text-xs text-soft">
-                <span>
-                  {listedFieldRequests.length > 0
-                    ? `Showing ${pageStart}–${pageEnd} of ${fieldTotalCount} technician requests`
-                    : `${fieldTotalCount} matching technician requests`}
-                </span>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={fieldPage === 0}
-                    leftIcon={<ChevronLeft className="h-3.5 w-3.5" />}
-                    onClick={() => setFieldPage((prev) => Math.max(0, prev - 1))}
-                  >
-                    Previous
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={fieldQuery.isPlaceholderData || !fieldHasMore}
-                    rightIcon={<ChevronRight className="h-3.5 w-3.5" />}
-                    onClick={() => setFieldPage((prev) => prev + 1)}
-                  >
-                    Next
-                  </Button>
-                </div>
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className={card + ' text-sm text-muted'}>
+              {stageFilter !== 'all' || statusFilter || sourceFilter !== 'all' || needle
+                ? 'No requests match these filters.'
+                : 'No stock requests yet.'}
+            </p>
+          )}
+          {showFieldPagination && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-canvas/60 px-4 py-3 text-xs text-soft">
+              <span>
+                {listedFieldRequests.length > 0
+                  ? `Showing ${pageStart}–${pageEnd} of ${fieldTotalCount} technician requests`
+                  : `${fieldTotalCount} matching technician requests`}
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={fieldPage === 0}
+                  leftIcon={<ChevronLeft className="h-3.5 w-3.5" />}
+                  onClick={() => setFieldPage((prev) => Math.max(0, prev - 1))}
+                >
+                  Previous
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={fieldQuery.isPlaceholderData || !fieldHasMore}
+                  rightIcon={<ChevronRight className="h-3.5 w-3.5" />}
+                  onClick={() => setFieldPage((prev) => prev + 1)}
+                >
+                  Next
+                </Button>
               </div>
-            )}
-          </div>
-        ) : (
-          <p className={card + ' text-sm text-muted'}>
-            {stageFilter !== 'all' || statusFilter || sourceFilter !== 'all' || needle
-              ? 'No requests match these filters.'
-              : 'No stock requests yet.'}
-          </p>
-        )
+            </div>
+          )}
+        </div>
       )}
 
       {compose && canRequest && <RequestComposer scope={scope} assignedProjectsOnly={assignedProjectsOnly} initialProject={initialProject}
