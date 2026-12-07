@@ -98,10 +98,6 @@ function RequestComposer({ scope, warehouseId, catalog, allowance, onClose, onSa
 
   return <Dialog open onOpenChange={(open) => { if (!open && !submitRequest.isPending) onClose() }} title="Request from warehouse">
     <form className="space-y-4" onSubmit={submit}>
-      <dl className="space-y-1 text-sm">
-        <dt className="font-medium">Pickup warehouse</dt>
-        <dd className="text-base text-ink">{pickupWarehouseName}</dd>
-      </dl>
       <label className="block space-y-1 text-sm font-medium">
         <span>Equipment</span>
         <select className={control} value={item} disabled={submitRequest.isPending}
