@@ -201,7 +201,7 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
           align="end"
           sideOffset={8}
           aria-label="Notification Center"
-          className="z-popover w-[min(26rem,calc(100vw-1rem))] rounded-lg border border-line bg-surface shadow-xl focus:outline-none"
+          className="z-popover w-[min(27rem,calc(100vw-1rem))] rounded-xl border border-line bg-surface shadow-xl focus:outline-none"
         >
           {/* Header & Tab Switcher */}
           <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
@@ -210,7 +210,7 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                 type="button"
                 onClick={() => setActiveTab('inbox')}
                 className={cn(
-                  'rounded px-2.5 py-1 text-xs font-semibold transition-colors',
+                  'rounded px-3 py-1.5 text-sm font-semibold transition-colors',
                   activeTab === 'inbox'
                     ? 'bg-surface text-ink shadow-xs'
                     : 'text-muted hover:text-ink',
@@ -222,13 +222,13 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                 type="button"
                 onClick={() => setActiveTab('preferences')}
                 className={cn(
-                  'inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold transition-colors',
+                  'inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-sm font-semibold transition-colors',
                   activeTab === 'preferences'
                     ? 'bg-surface text-ink shadow-xs'
                     : 'text-muted hover:text-ink',
                 )}
               >
-                <Settings2 className="h-3 w-3" />
+                <Settings2 className="h-4 w-4" />
                 Email Prefs
               </button>
             </div>
@@ -238,9 +238,9 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                 type="button"
                 disabled={markAllReadMutation.isPending}
                 onClick={() => void handleMarkAllRead()}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-emerald hover:underline disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-600 hover:underline disabled:opacity-50"
               >
-                <CheckCheck className="h-3.5 w-3.5" />
+                <CheckCheck className="h-4 w-4" />
                 Mark all read
               </button>
             )}
@@ -249,7 +249,7 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
           {activeTab === 'inbox' ? (
             <div className="flex flex-col">
               {/* Filter Bar over Full Recipient History */}
-              <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-canvas/60 px-4 py-2">
+              <div className="flex flex-wrap items-center gap-2 border-b border-line bg-canvas/60 px-4 py-2.5">
                 {(
                   [
                     ['all', `All${hasCompleteCounts ? ` (${totalCount})` : ''}`],
@@ -266,7 +266,7 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                     aria-pressed={filter === key}
                     onClick={() => switchFilter(key)}
                     className={cn(
-                      'rounded px-2 py-0.5 text-[11px] font-semibold transition-colors',
+                      'rounded-md px-2.5 py-1 text-xs font-semibold transition-colors',
                       filter === key
                         ? key === 'urgent_unread'
                           ? 'bg-rose text-white'
@@ -284,36 +284,36 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                 <button
                   type="button"
                   onClick={() => switchFilter('urgent_unread')}
-                  className="flex items-center justify-between gap-2 border-b border-rose/30 bg-rose-tint/35 px-4 py-2 text-left text-xs font-semibold text-rose hover:bg-rose-tint/50"
+                  className="flex items-center justify-between gap-2 border-b border-rose/30 bg-rose-tint/45 px-4 py-2.5 text-left text-sm font-semibold text-rose hover:bg-rose-tint/65"
                 >
                   <span className="inline-flex items-center gap-1.5">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
                     {unreadUrgentCount} unread urgent alert{unreadUrgentCount === 1 ? '' : 's'}
                   </span>
                   <span className="underline">View urgent →</span>
                 </button>
               )}
 
-              <div className="max-h-[21rem] overflow-y-auto divide-y divide-line">
+              <div className="max-h-[min(32rem,calc(100dvh-13rem))] overflow-y-auto divide-y divide-line">
                 {bellQuery.isError ? (
-                  <div className="p-4 text-center space-y-2">
-                    <p className="text-xs font-semibold text-rose">
+                  <div className="p-5 text-center space-y-2.5">
+                    <p className="text-sm font-semibold text-rose">
                       Could not load notification counts or history right now.
                     </p>
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
-                      leftIcon={<RefreshCw className="h-3 w-3" />}
+                      leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
                       onClick={() => void bellQuery.refetch()}
                     >
                       Retry
                     </Button>
                   </div>
                 ) : bellQuery.isLoading ? (
-                  <div className="p-6 text-center text-xs text-muted">Loading notifications…</div>
+                  <div className="p-6 text-center text-sm text-muted">Loading notifications…</div>
                 ) : notifications.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-muted">
+                  <div className="p-6 text-center text-sm text-muted">
                     {filter === 'all'
                       ? "You're all caught up. No notifications yet."
                       : filter === 'urgent_unread'
@@ -324,52 +324,70 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                   notifications.map((item) => {
                     const isUrgent = item.category === 'service_urgent'
                     const meta = NOTIFICATION_CATEGORY_META[item.category]
-                    const hasTarget = isSafeNotificationPath(item.action_path)
+                    const isUnread = !item.is_read
                     return (
                       <button
                         key={item.id}
                         type="button"
+                        data-read={item.is_read ? 'true' : 'false'}
                         onClick={() => void handleNotificationClick(item)}
                         className={cn(
-                          'w-full text-left px-4 py-3 transition-colors hover:bg-canvas/70 focus:outline-none focus-visible:bg-canvas',
-                          !item.is_read && (isUrgent ? 'bg-rose-tint/25' : 'bg-emerald-tint/15'),
+                          'w-full text-left px-4 py-4 border-l-4 transition-colors focus:outline-none focus-visible:bg-canvas',
+                          isUnread
+                            ? isUrgent
+                              ? 'bg-rose-tint hover:bg-rose-tint/80 border-l-rose'
+                              : 'bg-emerald-tint hover:bg-emerald-tint/80 border-l-emerald-600'
+                            : 'bg-surface hover:bg-canvas/70 border-l-transparent',
                         )}
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {!item.is_read && (
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {isUnread && (
                               <span
                                 aria-label="Unread"
                                 className={cn(
-                                  'inline-block h-2 w-2 rounded-full',
-                                  isUrgent ? 'bg-rose' : 'bg-emerald',
+                                  'inline-block h-2.5 w-2.5 rounded-full shrink-0',
+                                  isUrgent ? 'bg-rose' : 'bg-emerald-600',
                                 )}
                               />
                             )}
                             <span
                               className={cn(
-                                'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide',
-                                isUrgent
-                                  ? 'bg-rose-tint text-rose border border-rose/30'
-                                  : 'bg-canvas text-soft border border-line',
+                                'inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide',
+                                isUnread
+                                  ? isUrgent
+                                    ? 'bg-surface text-rose border border-rose/40'
+                                    : 'bg-surface text-emerald-600 border border-emerald/35'
+                                  : isUrgent
+                                    ? 'bg-rose-tint/60 text-rose/80 border border-rose/25'
+                                    : 'bg-canvas text-muted border border-line',
                               )}
                             >
-                              {isUrgent && <AlertTriangle className="h-2.5 w-2.5" />}
+                              {isUrgent && <AlertTriangle className="h-3 w-3" />}
                               {meta.label}
                             </span>
                           </div>
-                          <span className="shrink-0 font-mono text-[10px] text-muted tabular-nums">
+                          <span className="shrink-0 font-mono text-xs text-muted tabular-nums">
                             {formatNotificationTimestamp(item.created_at)}
                           </span>
                         </div>
 
-                        <p className="mt-1 text-xs font-semibold text-ink">{item.title}</p>
-                        <p className="mt-0.5 text-xs text-soft line-clamp-3">{item.message}</p>
-                        {hasTarget && (
-                          <p className="mt-1 text-[11px] font-semibold text-emerald">
-                            Open linked record →
-                          </p>
-                        )}
+                        <p
+                          className={cn(
+                            'mt-2 text-[15px] leading-snug',
+                            isUnread ? 'font-bold text-ink' : 'font-medium text-soft',
+                          )}
+                        >
+                          {item.title}
+                        </p>
+                        <p
+                          className={cn(
+                            'mt-1 text-sm leading-relaxed line-clamp-3',
+                            isUnread ? 'text-ink/85' : 'text-muted',
+                          )}
+                        >
+                          {item.message}
+                        </p>
                       </button>
                     )
                   })
@@ -377,7 +395,7 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
               </div>
 
               {hasCompleteCounts && filteredCount > BELL_PAGE_SIZE && (
-                <div className="flex items-center justify-between gap-2 border-t border-line bg-canvas/50 px-4 py-2 text-[11px] text-muted">
+                <div className="flex items-center justify-between gap-2 border-t border-line bg-canvas/50 px-4 py-2.5 text-xs text-muted">
                   <span>
                     Showing {startRow}–{endRow} of {filteredCount} · Page {safePage} of {totalPages}
                   </span>
@@ -390,7 +408,7 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                       aria-label="Previous notifications page"
                       onClick={() => setPage((p) => Math.max(1, p - 1))}
                     >
-                      <ChevronLeft className="h-3.5 w-3.5" />
+                      <ChevronLeft className="h-4 w-4" />
                     </Button>
                     <Button
                       type="button"
@@ -400,15 +418,15 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                       aria-label="Next notifications page"
                       onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                     >
-                      <ChevronRight className="h-3.5 w-3.5" />
+                      <ChevronRight className="h-4 w-4" />
                     </Button>
                   </div>
                 </div>
               )}
             </div>
           ) : (
-            <div className="max-h-[24rem] overflow-y-auto p-4 space-y-3">
-              <div className="rounded-md border border-line bg-canvas p-3 text-xs text-soft flex items-start gap-2">
+            <div className="max-h-[min(32rem,calc(100dvh-13rem))] overflow-y-auto p-4 space-y-3">
+              <div className="rounded-md border border-line bg-canvas p-3 text-sm text-soft flex items-start gap-2.5">
                 <Mail className="h-4 w-4 text-emerald shrink-0 mt-0.5" />
                 <p>
                   Choose which categories email you when email dispatch is enabled. Urgent Field
@@ -417,7 +435,7 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
               </div>
 
               {preferencesQuery.isError ? (
-                <div className="rounded-md border border-rose/40 bg-rose-tint/20 p-3 text-xs text-rose flex items-center justify-between gap-2">
+                <div className="rounded-md border border-rose/40 bg-rose-tint/20 p-3 text-sm text-rose flex items-center justify-between gap-2">
                   <span>Could not load saved preferences.</span>
                   <Button
                     type="button"
@@ -437,19 +455,19 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                     return (
                       <li
                         key={category}
-                        className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                        className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
                       >
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-xs font-semibold text-ink">{meta.label}</span>
+                            <span className="text-sm font-semibold text-ink">{meta.label}</span>
                             {isLocked && (
-                              <span className="inline-flex items-center gap-1 rounded bg-rose-tint/60 px-1.5 py-0.5 text-[10px] font-semibold text-rose">
-                                <Lock className="h-2.5 w-2.5" />
+                              <span className="inline-flex items-center gap-1 rounded bg-rose-tint/60 px-1.5 py-0.5 text-[11px] font-semibold text-rose">
+                                <Lock className="h-3 w-3" />
                                 Mandatory
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-muted">{meta.description}</p>
+                          <p className="text-xs text-muted">{meta.description}</p>
                         </div>
                         <Switch
                           checked={enabled}

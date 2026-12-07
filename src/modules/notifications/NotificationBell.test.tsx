@@ -254,4 +254,63 @@ describe('NotificationBell & Category Preferences (Batch 6)', () => {
     )
     expect(screen.queryByTitle('Notifications')).not.toBeInTheDocument()
   })
+
+  it('omits redundant Open linked record prompt and distinguishes unread vs read rows clearly', async () => {
+    mockUseBellState.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+      data: {
+        total_count: 3,
+        unread_count: 2,
+        unread_urgent_count: 1,
+        filter: 'all',
+        filtered_count: 3,
+        limit: 20,
+        offset: 0,
+        rows: [
+          URGENT_OLD_ITEM,
+          {
+            id: 'n-33333333-3333-4333-8333-333333333333',
+            recipient_profile_id: 'coord-1',
+            title: 'Ready to Report: SRV-2026-00001',
+            message: 'Completed in the field.',
+            is_read: false,
+            category: 'service',
+            created_at: '2026-11-17T09:00:00Z',
+            action_path: '/services/requests/d5100000-0000-4000-8000-000000000055',
+          },
+          {
+            id: 'n-22222222-2222-4222-8222-222222222222',
+            recipient_profile_id: 'coord-1',
+            title: 'Ticket Assigned',
+            message: 'Crew dispatched.',
+            is_read: true,
+            category: 'service',
+            created_at: '2026-11-17T08:00:00Z',
+            action_path: '/services/requests/d5100000-0000-4000-8000-000000000055',
+          },
+        ],
+      },
+    })
+
+    renderBell()
+    fireEvent.click(screen.getByRole('button', { name: /Notifications \(2 unread, 1 urgent\)/i }))
+
+    expect(await screen.findByText('URGENT Flag: SRV-2026-00055')).toBeInTheDocument()
+    expect(screen.queryByText(/Open linked record/i)).not.toBeInTheDocument()
+
+    const urgentUnreadRow = screen.getByText('URGENT Flag: SRV-2026-00055').closest('button')
+    const normalUnreadRow = screen.getByText('Ready to Report: SRV-2026-00001').closest('button')
+    const readRow = screen.getByText('Ticket Assigned').closest('button')
+
+    expect(urgentUnreadRow).toHaveAttribute('data-read', 'false')
+    expect(urgentUnreadRow).toHaveClass('bg-rose-tint', 'border-l-rose')
+
+    expect(normalUnreadRow).toHaveAttribute('data-read', 'false')
+    expect(normalUnreadRow).toHaveClass('bg-emerald-tint', 'border-l-emerald-600')
+
+    expect(readRow).toHaveAttribute('data-read', 'true')
+    expect(readRow).toHaveClass('bg-surface', 'border-l-transparent')
+  })
 })
