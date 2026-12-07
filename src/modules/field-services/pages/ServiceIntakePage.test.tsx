@@ -282,7 +282,8 @@ describe('ServiceIntakePage', () => {
 
     expect(mockUseServiceRequests).toHaveBeenCalledWith(
       expect.objectContaining({
-        statuses: ['coordinator_reviewed', 'work_completed'],
+        statuses: undefined,
+        dateScope: 'ready_to_report',
         limit: 25,
         offset: 0,
       }),
@@ -339,5 +340,85 @@ describe('ServiceIntakePage', () => {
     expect(screen.getByTestId('intake-location')).toHaveTextContent('/services/intake/new')
     expect(screen.getByRole('heading', { level: 1, name: 'New Ticket' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Log New Provider Service Request' })).not.toBeInTheDocument()
+  })
+
+  it('distinguishes unconfirmed completed rows from reporting-eligible rows in intake list', () => {
+    mockUseServiceRequests.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: {
+        total_count: 2,
+        limit: 25,
+        offset: 0,
+        rows: [
+          {
+            id: 'req-unconfirmed',
+            internal_code: 'SRV-2026-0901',
+            request_type: 'installation',
+            priority: 'normal',
+            site_name: 'Unconfirmed Site',
+            area_label: 'Kololo',
+            status: 'coordinator_reviewed',
+            received_source: 'provider_email',
+            provider_name: 'Roke Telkom',
+            provider_reference: 'RK-901',
+            provider_received_at: '2026-12-06T08:00:00Z',
+            provider_deadline_at: null,
+            submitted_at: '2026-12-06T08:05:00Z',
+            accepted_at: '2026-12-06T08:10:00Z',
+            assigned_at: '2026-12-06T08:10:00Z',
+            work_completed_at: '2026-12-06T09:00:00Z',
+            coordinator_reviewed_at: '2026-12-06T09:00:00Z',
+            reported_to_provider_at: null,
+            provider_confirmed_at: null,
+            intake_owner_profile_id: 'desk-1',
+            accepted_by_profile_id: null,
+            lead_profile_id: null,
+            lead_name: null,
+            assistant_count: 0,
+            open_urgent_count: 0,
+            highest_urgent_status: 'none',
+            customer_confirmed_working: false,
+            version: 1,
+          },
+          {
+            id: 'req-confirmed',
+            internal_code: 'SRV-2026-0902',
+            request_type: 'maintenance',
+            priority: 'high',
+            site_name: 'Confirmed Site',
+            area_label: 'Bugolobi',
+            status: 'coordinator_reviewed',
+            received_source: 'provider_email',
+            provider_name: 'LT Telecom',
+            provider_reference: 'LT-902',
+            provider_received_at: '2026-12-06T08:00:00Z',
+            provider_deadline_at: null,
+            submitted_at: '2026-12-06T08:05:00Z',
+            accepted_at: '2026-12-06T08:10:00Z',
+            assigned_at: '2026-12-06T08:10:00Z',
+            work_completed_at: '2026-12-06T09:00:00Z',
+            coordinator_reviewed_at: '2026-12-06T09:00:00Z',
+            reported_to_provider_at: null,
+            provider_confirmed_at: null,
+            intake_owner_profile_id: 'desk-1',
+            accepted_by_profile_id: null,
+            lead_profile_id: null,
+            lead_name: null,
+            assistant_count: 0,
+            open_urgent_count: 0,
+            highest_urgent_status: 'none',
+            customer_confirmed_working: true,
+            version: 1,
+          },
+        ],
+      },
+    })
+
+    renderIntake('/services/intake')
+
+    expect(screen.getByText('Awaiting customer confirmation')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Confirm customer service' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Report to Provider' })).toBeInTheDocument()
   })
 })

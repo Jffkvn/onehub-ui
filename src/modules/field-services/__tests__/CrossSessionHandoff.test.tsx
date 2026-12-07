@@ -276,6 +276,10 @@ function createSharedBackend() {
       assistant_count: 0,
       open_urgent_count: flagStatus === 'open' ? 1 : 0,
       highest_urgent_status: flagStatus,
+      customer_confirmed_working:
+        ticket.status === 'coordinator_reviewed' || ticket.status === 'work_completed'
+          ? ticket.customer_confirmed_working
+          : null,
       version: ticket.version,
     }
   }
@@ -379,7 +383,11 @@ function createSharedBackend() {
         const countStatus = (status: ServiceRequestStatus) => tickets.filter((t) => t.status === status).length
         const incomingToday = tickets.filter((t) => kampalaDateOf(t.created_at) === todayKampala && t.status !== 'draft').length
         const closedToday = tickets.filter((t) => t.status === 'provider_confirmed' && kampalaDateOf(t.provider_confirmed_at) === todayKampala).length
-        const readyToReport = countStatus('coordinator_reviewed') + countStatus('work_completed')
+        const readyToReport = tickets.filter(
+          (t) =>
+            (t.status === 'coordinator_reviewed' || t.status === 'work_completed') &&
+            t.customer_confirmed_working,
+        ).length
         return {
           data: {
             total_count: tickets.length,
@@ -410,12 +418,18 @@ function createSharedBackend() {
       }
       if (fn === 'rpc_service_list_requests') {
         const statuses = args.p_statuses as ServiceRequestStatus[] | null | undefined
-        const dateScope = args.p_date_scope as 'incoming_today' | 'closed_today' | undefined
+        const dateScope = args.p_date_scope as 'incoming_today' | 'closed_today' | 'ready_to_report' | undefined
         let rows = tickets.slice()
         if (dateScope === 'incoming_today') {
           rows = rows.filter((t) => t.status !== 'draft' && kampalaDateOf(t.created_at) === todayKampala)
         } else if (dateScope === 'closed_today') {
           rows = rows.filter((t) => t.status === 'provider_confirmed' && kampalaDateOf(t.provider_confirmed_at) === todayKampala)
+        } else if (dateScope === 'ready_to_report') {
+          rows = rows.filter(
+            (t) =>
+              (t.status === 'coordinator_reviewed' || t.status === 'work_completed') &&
+              t.customer_confirmed_working,
+          )
         } else if (statuses?.length) {
           rows = rows.filter((t) => statuses.includes(t.status))
         }
@@ -1130,7 +1144,7 @@ describe('Cross-session Fixed Internet handoff, foreground sync, Refresh, and ur
     })
   })
 
-  it('blocks Report to Provider on unconfirmed legacy completion until customer confirmation is recorded', async () => {
+  it('keeps Ready to report at 0 for unconfirmed legacy completion, surfaces Confirm customer service in Needs your attention, and increments Ready to report once confirmed', async () => {
     backend.handleRpc('rpc_service_complete_visit', {
       p_request_id: REQ_ID,
       p_outcome: 'completed',
@@ -1145,14 +1159,36 @@ describe('Cross-session Fixed Internet handoff, foreground sync, Refresh, and ur
       'service_desk',
       MOCK_ROLE_PERMISSIONS.service_desk,
     )
+    let navStella: (path: string) => void = () => {}
 
     render(
       <SessionWrapper
         auth={stellaAuth}
         queryClient={stellaQc}
-        initialPath={`/services/requests/${REQ_ID}`}
+        initialPath="/dashboard"
+        onNavigateRef={(fn) => { navStella = fn }}
       />,
     )
+
+    // Ready to report card must NOT count unconfirmed legacy job, while Needs your attention surfaces Confirm customer service
+    expect(await screen.findByRole('link', { name: /Ready to report.*0/i })).toBeInTheDocument()
+    const attentionHeading = screen.getByRole('heading', { name: /Needs your attention/i })
+    const attentionSection = attentionHeading.closest('section')!
+    expect(within(attentionSection).getByText('Awaiting customer confirmation')).toBeInTheDocument()
+    const confirmAttentionBtn = within(attentionSection).getByRole('button', { name: 'Confirm customer service' })
+
+    // Opening Ready to report queue directly must exclude the unconfirmed legacy ticket
+    fireEvent.click(screen.getByRole('link', { name: /Ready to report.*0/i }))
+    await waitFor(() => {
+      expect(screen.queryByText('SRV-2026-0700')).not.toBeInTheDocument()
+    })
+
+    // Return to dashboard and open ticket via Needs your attention -> Confirm customer service
+    act(() => {
+      navStella('/dashboard')
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm customer service' }))
+    expect(confirmAttentionBtn).toBeTruthy()
 
     expect(await screen.findByText('Awaiting customer confirmation')).toBeInTheDocument()
     expect(screen.getByText(/Customer confirmation required before reporting to provider/i)).toBeInTheDocument()
@@ -1179,7 +1215,20 @@ describe('Cross-session Fixed Internet handoff, foreground sync, Refresh, and ur
     })
     expect(screen.queryByText(/Customer confirmation required before reporting to provider/i)).not.toBeInTheDocument()
 
+    // Return to Service Desk dashboard: Ready to report increments from 0 -> 1 and Needs your attention shows Report to Provider
+    act(() => {
+      navStella('/dashboard')
+    })
+    expect(await screen.findByRole('link', { name: /Ready to report.*1/i })).toBeInTheDocument()
+    const refreshedAttention = screen.getByRole('heading', { name: /Needs your attention/i }).closest('section')!
+    expect(within(refreshedAttention).getByRole('button', { name: 'Report to Provider' })).toBeInTheDocument()
+
+    // Clicking Ready to report card opens the confirmed ticket in the linked queue
+    fireEvent.click(screen.getByRole('link', { name: /Ready to report.*1/i }))
+    expect(await screen.findByText('SRV-2026-0700')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Report to Provider' }))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Report to Provider' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Record Reported to Provider' }))
 
     await waitFor(() => {

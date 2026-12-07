@@ -273,12 +273,18 @@ export function ServiceDeskDashboard({
                   ? `/services/intake?draft=${row.id}`
                   : `/services/requests/${row.id}?from=${encodeURIComponent('/dashboard')}`
 
+              const needsCustomerConfirmation =
+                (row.status === 'coordinator_reviewed' || row.status === 'work_completed') &&
+                row.customer_confirmed_working === false
+
               const actionLabel =
                 row.status === 'draft'
                   ? 'Resume Draft'
                   : row.status === 'reported_to_provider'
                     ? 'Record Confirmation'
-                    : 'Report to Provider'
+                    : needsCustomerConfirmation
+                      ? 'Confirm customer service'
+                      : 'Report to Provider'
 
               return (
                 <li key={row.id} className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
@@ -286,7 +292,13 @@ export function ServiceDeskDashboard({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs font-semibold text-ink">{row.internal_code}</span>
                       <span className="text-xs text-soft">· {SERVICE_TYPE_LABELS[row.request_type]}</span>
-                      <ServiceStatusPill status={row.status} />
+                      {needsCustomerConfirmation ? (
+                        <StatusPill tone="warning" size="sm">
+                          Awaiting customer confirmation
+                        </StatusPill>
+                      ) : (
+                        <ServiceStatusPill status={row.status} />
+                      )}
                     </div>
                     <p className="break-words text-base font-medium text-ink">
                       {formatServiceLocation(row.site_name, row.area_label)} — {row.provider_name}{row.provider_reference && ` · Ref ${row.provider_reference}`}

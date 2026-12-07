@@ -206,6 +206,7 @@ export const serviceRequestListRowSchema = z.object({
   assistant_count: z.number().int().nonnegative(),
   open_urgent_count: z.number().int().nonnegative(),
   highest_urgent_status: z.enum(['open', 'acknowledged', 'resolved', 'none']),
+  customer_confirmed_working: z.boolean().nullable().optional(),
   version: z.number().int().positive(),
 })
 export type ServiceRequestListRow = z.infer<typeof serviceRequestListRowSchema>

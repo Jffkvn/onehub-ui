@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/patterns/EmptyState'
 import { Button } from '@/components/ui/Button'
 import { FormGroup, Input, Textarea } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
+import { StatusPill } from '@/components/ui/StatusPill'
 import { Checkbox } from '@/components/ui/Toggles'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useToast } from '@/components/ui/Toast'
@@ -116,7 +117,10 @@ export function ServiceIntakePage() {
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
 
-  const isDateScopedQueue = queueFilter === 'incoming_today' || queueFilter === 'closed_today'
+  const isDateScopedQueue =
+    queueFilter === 'incoming_today' ||
+    queueFilter === 'closed_today' ||
+    queueFilter === 'ready_to_report'
   const queues: Record<IntakeQueue, ServiceRequestStatus[]> = {
     all: ['draft', 'submitted', 'coordinator_reviewed', 'work_completed', 'reported_to_provider'],
     incoming_today: [],
@@ -124,7 +128,7 @@ export function ServiceIntakePage() {
     draft: ['draft'],
     queued: ['submitted'],
     ongoing: ['assigned', 'in_progress'],
-    ready_to_report: ['coordinator_reviewed', 'work_completed'],
+    ready_to_report: [],
     reported_to_provider: ['reported_to_provider'],
   }
   const draftDetailQuery = useServiceRequestDetail(draftParamId ?? undefined, Boolean(draftParamId))
@@ -652,77 +656,90 @@ export function ServiceIntakePage() {
             />
           ) : (
             <div className="space-y-2.5">
-              {intakeQueueRows.map((row) => (
-                <div
-                  key={row.id}
-                  className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="space-y-1.5 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-semibold text-ink">
-                        {row.internal_code}
-                      </span>
-                      <ServiceTypeBadge requestType={row.request_type} />
-                      <ServicePriorityPill priority={row.priority} />
-                      <ServiceStatusPill status={row.status} />
-                    </div>
-                    <p className="text-sm font-medium text-ink break-words">
-                      {formatServiceLocation(row.site_name, row.area_label)} — {row.provider_name}{row.provider_reference && ` · Ref ${row.provider_reference}`}
-                    </p>
-                    <p className="text-xs text-muted flex flex-wrap gap-x-4 gap-y-1">
-                      {row.provider_received_at && (
-                        <span>Received: <ServiceTimestamp value={row.provider_received_at} /></span>
-                      )}
-                      {row.provider_deadline_at && (
-                        <span>
-                          Target: <ServiceTimestamp value={row.provider_deadline_at} />
+              {intakeQueueRows.map((row) => {
+                const isPostWorkStatus =
+                  row.status === 'coordinator_reviewed' || row.status === 'work_completed'
+                const needsCustomerConfirmation =
+                  isPostWorkStatus && row.customer_confirmed_working === false
+
+                return (
+                  <div
+                    key={row.id}
+                    className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-ink">
+                          {row.internal_code}
                         </span>
+                        <ServiceTypeBadge requestType={row.request_type} />
+                        <ServicePriorityPill priority={row.priority} />
+                        {needsCustomerConfirmation ? (
+                          <StatusPill tone="warning" size="sm">
+                            Awaiting customer confirmation
+                          </StatusPill>
+                        ) : (
+                          <ServiceStatusPill status={row.status} />
+                        )}
+                      </div>
+                      <p className="text-sm font-medium text-ink break-words">
+                        {formatServiceLocation(row.site_name, row.area_label)} — {row.provider_name}{row.provider_reference && ` · Ref ${row.provider_reference}`}
+                      </p>
+                      <p className="text-xs text-muted flex flex-wrap gap-x-4 gap-y-1">
+                        {row.provider_received_at && (
+                          <span>Received: <ServiceTimestamp value={row.provider_received_at} /></span>
+                        )}
+                        {row.provider_deadline_at && (
+                          <span>
+                            Target: <ServiceTimestamp value={row.provider_deadline_at} />
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {row.status === 'draft' && canIntake && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setShowForm(true)
+                            setSearchParams({ draft: row.id })
+                          }}
+                        >
+                          Resume Draft
+                        </Button>
                       )}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {row.status === 'draft' && canIntake && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setShowForm(true)
-                          setSearchParams({ draft: row.id })
-                        }}
+                      <Link
+                        to={`/services/requests/${row.id}?from=${encodeURIComponent(location.pathname + location.search)}`}
                       >
-                        Resume Draft
-                      </Button>
-                    )}
-                    <Link
-                      to={`/services/requests/${row.id}?from=${encodeURIComponent(location.pathname + location.search)}`}
-                    >
-                      <Button
-                        type="button"
-                        variant={
-                          row.status === 'coordinator_reviewed' ||
-                          row.status === 'work_completed' ||
-                          row.status === 'reported_to_provider'
-                            ? 'primary'
-                            : 'secondary'
-                        }
-                        size="sm"
-                        leftIcon={
-                          row.status === 'coordinator_reviewed' || row.status === 'work_completed' ? (
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                          ) : undefined
-                        }
-                      >
-                        {row.status === 'coordinator_reviewed' || row.status === 'work_completed'
-                          ? 'Report to Provider'
-                          : row.status === 'reported_to_provider'
-                            ? 'Record Confirmation'
-                            : 'Open Ticket'}
-                      </Button>
-                    </Link>
+                        <Button
+                          type="button"
+                          variant={
+                            isPostWorkStatus || row.status === 'reported_to_provider'
+                              ? 'primary'
+                              : 'secondary'
+                          }
+                          size="sm"
+                          leftIcon={
+                            isPostWorkStatus ? (
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                            ) : undefined
+                          }
+                        >
+                          {needsCustomerConfirmation
+                            ? 'Confirm customer service'
+                            : isPostWorkStatus
+                              ? 'Report to Provider'
+                              : row.status === 'reported_to_provider'
+                                ? 'Record Confirmation'
+                                : 'Open Ticket'}
+                        </Button>
+                      </Link>
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+              })}
               <ServicePaginationBar
                 page={queuePage}
                 pageSize={INTAKE_PAGE_SIZE}
