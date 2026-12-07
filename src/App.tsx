@@ -1,4 +1,5 @@
-import { BrowserRouter } from 'react-router-dom'
+import { useEffect } from 'react'
+import { BrowserRouter, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ToastProvider } from '@/components/ui/Toast'
 import { AuthProvider } from '@/modules/auth/AuthProvider'
@@ -15,6 +16,22 @@ const queryClient = new QueryClient({
   },
 })
 
+function PushNavigationListener() {
+  const navigate = useNavigate()
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return undefined
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: unknown; path?: unknown } | null
+      if (data?.type !== 'ONEHUB_NAVIGATE' || typeof data.path !== 'string') return
+      if (!data.path.startsWith('/') || data.path.startsWith('//')) return
+      void navigate(data.path)
+    }
+    navigator.serviceWorker.addEventListener('message', onMessage)
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage)
+  }, [navigate])
+  return null
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
@@ -22,6 +39,7 @@ export default function App() {
         <ToastProvider>
           <BrowserRouter>
             <ForegroundSync />
+            <PushNavigationListener />
             <AppRouter />
             {import.meta.env.PROD && <AppUpdatePrompt currentVersion={__ONEHUB_BUILD_VERSION__} />}
           </BrowserRouter>

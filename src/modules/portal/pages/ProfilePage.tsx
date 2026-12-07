@@ -34,6 +34,7 @@ import {
   useSetNotificationEmailPreference,
   type NotificationCategory,
 } from '@/modules/notifications/api/notifications'
+import { usePhoneNotifications } from '@/modules/notifications/pushNotifications'
 import { cn } from '@/lib/utils'
 
 interface BeforeInstallPromptEvent extends Event {
@@ -99,6 +100,7 @@ export function ProfilePage() {
 
   const preferencesQuery = useNotificationPreferences()
   const setPreferenceMutation = useSetNotificationEmailPreference()
+  const phonePush = usePhoneNotifications(auth.access?.profile?.id ?? auth.session?.userId ?? null)
 
   const prefMap = useMemo(() => {
     const map = new Map<NotificationCategory, boolean>()
@@ -287,6 +289,69 @@ export function ProfilePage() {
                 )
               })}
             </div>
+          </div>
+
+          {/* Phone notifications */}
+          <div className="p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-emerald-tint text-emerald-600 dark:text-emerald">
+                  <Smartphone className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="font-display text-sm font-semibold text-ink">Phone notifications</p>
+                  <p className="text-xs text-muted">
+                    {phonePush.state === 'on'
+                      ? 'Enabled on this device'
+                      : phonePush.state === 'needs_install'
+                        ? 'Add OneHub to your Home Screen from Safari, then open the installed app to enable notifications.'
+                        : phonePush.state === 'blocked'
+                          ? 'Blocked on this phone. Allow notifications under iPhone Settings → Notifications → OneHub.'
+                          : phonePush.state === 'not_configured'
+                            ? 'Phone push alerts are not configured on this environment yet.'
+                            : phonePush.state === 'unsupported'
+                              ? 'This browser does not support Web Push notifications.'
+                              : phonePush.state === 'checking'
+                                ? 'Checking device notification status…'
+                                : 'Get lock-screen alerts for requests, jobs, and urgent field updates.'}
+                  </p>
+                </div>
+              </div>
+              {phonePush.state === 'on' ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  loading={phonePush.busy}
+                  className="min-h-10 shrink-0"
+                  onClick={() => void phonePush.disable()}
+                >
+                  Turn off
+                </Button>
+              ) : phonePush.state === 'off' || phonePush.state === 'not_configured' ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="primary"
+                  loading={phonePush.busy}
+                  className="min-h-10 shrink-0"
+                  onClick={() => {
+                    void phonePush.enable().then((next) => {
+                      if (next === 'on') {
+                        toast('Phone notifications enabled on this device', { tone: 'success' })
+                      }
+                    })
+                  }}
+                >
+                  Enable phone notifications
+                </Button>
+              ) : null}
+            </div>
+            {phonePush.error && (
+              <p role="alert" className="text-xs text-rose">
+                {phonePush.error}
+              </p>
+            )}
           </div>
 
           {/* Email notifications */}

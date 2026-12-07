@@ -7,9 +7,16 @@ import { ProfilePage } from './ProfilePage'
 
 const mockUseAuth = vi.fn()
 const mockSetPreferenceMutate = vi.fn()
+const mockUsePhoneNotifications = vi.fn()
 
 vi.mock('@/modules/auth/AuthProvider', () => ({
   useAuth: () => mockUseAuth() as unknown,
+}))
+
+vi.mock('@/modules/notifications/pushNotifications', () => ({
+  usePhoneNotifications: () => mockUsePhoneNotifications() as unknown,
+  registerPushServiceWorker: vi.fn(),
+  stopPhoneNotificationsBeforeSignOut: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('@/modules/notifications/api/notifications', () => ({
@@ -41,6 +48,14 @@ describe('ProfilePage', () => {
     window.localStorage.clear()
     document.documentElement.classList.remove('dark')
     mockSetPreferenceMutate.mockReset()
+    mockUsePhoneNotifications.mockReturnValue({
+      state: 'off',
+      busy: false,
+      error: null,
+      enable: vi.fn().mockResolvedValue('on'),
+      disable: vi.fn().mockResolvedValue(undefined),
+      refresh: vi.fn().mockResolvedValue(undefined),
+    })
   })
 
   it('shows identity, Settings (appearance & notifications), and Sign out', () => {
@@ -94,5 +109,42 @@ describe('ProfilePage', () => {
     // Sign out works
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     expect(signOut).toHaveBeenCalledTimes(1)
+  })
+
+  it('triggers Enable phone notifications tap handler in More -> Settings', () => {
+    const enable = vi.fn().mockResolvedValue('on')
+    mockUsePhoneNotifications.mockReturnValue({
+      state: 'off',
+      busy: false,
+      error: null,
+      enable,
+      disable: vi.fn().mockResolvedValue(undefined),
+      refresh: vi.fn().mockResolvedValue(undefined),
+    })
+    mockUseAuth.mockReturnValue({
+      status: 'authenticated',
+      devPreviewRole: null,
+      session: { userId: 'tech-1', email: 'isaac@egypro.co.ug' },
+      access: {
+        profile: { id: 'tech-1', displayName: 'Isaac Ssemanda', status: 'active' },
+        roleKeys: ['service_technician'],
+        permissionKeys: ['service_visits.read_assigned'],
+      },
+      signOut: vi.fn().mockResolvedValue(undefined),
+    })
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <MemoryRouter initialEntries={['/profile']}>
+            <ProfilePage />
+          </MemoryRouter>
+        </ToastProvider>
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enable phone notifications' }))
+    expect(enable).toHaveBeenCalledTimes(1)
   })
 })

@@ -20,6 +20,7 @@ import {
   clearAllProtectedPendingOperations,
   syncProtectedAuthSessionFromProvider,
 } from '@/lib/idempotency/pendingOperations'
+import { stopPhoneNotificationsBeforeSignOut } from '@/modules/notifications/pushNotifications'
 import type { UserRole } from '@/config/modules'
 
 export type AuthStatus =
@@ -294,6 +295,7 @@ export function AuthProvider({
     [clearProtectedCache, gateway],
   )
   const signOut = useCallback(async () => {
+    await stopPhoneNotificationsBeforeSignOut().catch(() => undefined)
     requestVersion.current += 1
     lastUserIdRef.current = null
     lastProfileIdRef.current = null

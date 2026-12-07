@@ -1,0 +1,246 @@
+import { useCallback, useEffect, useState } from 'react'
+import { getSupabaseClient } from '@/lib/supabase/client'
+
+export type PhoneNotificationState =
+  | 'checking'
+  | 'unsupported'
+  | 'needs_install'
+  | 'not_configured'
+  | 'blocked'
+  | 'off'
+  | 'on'
+
+export function isIOSDevice(
+  userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '',
+  maxTouchPoints = typeof navigator !== 'undefined' ? navigator.maxTouchPoints ?? 0 : 0,
+): boolean {
+  if (/iPhone|iPad|iPod/i.test(userAgent)) return true
+  return /Macintosh/i.test(userAgent) && maxTouchPoints > 1
+}
+
+export function isInstalledStandaloneApp(): boolean {
+  if (typeof window === 'undefined') return false
+  const iosStandalone = Boolean((window.navigator as { standalone?: boolean }).standalone)
+  const mediaStandalone =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(display-mode: standalone)').matches
+  return iosStandalone || mediaStandalone
+}
+
+export function isWebPushSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window &&
+    'Notification' in window
+  )
+}
+
+export function urlBase64ToUint8Array(base64url: string): Uint8Array {
+  const padded = (base64url + '='.repeat((4 - (base64url.length % 4)) % 4))
+    .replace(/-/g, '+')
+    .replace(/_/g, '/')
+  const raw = atob(padded)
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0))
+}
+
+function getDeviceLabel(): string {
+  if (typeof navigator === 'undefined') return 'Phone'
+  const ua = navigator.userAgent
+  if (/iPhone/i.test(ua)) return 'iPhone'
+  if (/iPad/i.test(ua)) return 'iPad'
+  const androidMatch = ua.match(/Android [\d.]+; ([^;)]+)/)
+  if (androidMatch?.[1]) return androidMatch[1].trim().slice(0, 60)
+  return 'Phone'
+}
+
+export async function registerPushServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+    return null
+  }
+  try {
+    return await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+  } catch {
+    return null
+  }
+}
+
+async function getCurrentPushSubscription(): Promise<PushSubscription | null> {
+  if (!isWebPushSupported()) return null
+  const reg =
+    (await navigator.serviceWorker.getRegistration('/')) ??
+    (await navigator.serviceWorker.getRegistration())
+  if (!reg?.pushManager) return null
+  return (await reg.pushManager.getSubscription()) ?? null
+}
+
+async function fetchVapidPublicKey(): Promise<string | null> {
+  const client = getSupabaseClient()
+  const res = (await client.functions.invoke('send-push', { method: 'GET' })) as {
+    data: unknown
+    error: unknown
+  }
+  if (res.error || !res.data || typeof res.data !== 'object') return null
+  const key = (res.data as { publicKey?: unknown }).publicKey
+  return typeof key === 'string' && key.trim() ? key.trim() : null
+}
+
+export async function getPhoneNotificationState(): Promise<PhoneNotificationState> {
+  if (!isWebPushSupported()) {
+    return isIOSDevice() && !isInstalledStandaloneApp() ? 'needs_install' : 'unsupported'
+  }
+  if (Notification.permission === 'denied') {
+    return 'blocked'
+  }
+  const sub = await getCurrentPushSubscription()
+  if (!sub || Notification.permission !== 'granted') {
+    return 'off'
+  }
+  try {
+    const client = getSupabaseClient()
+    const res = (await client.rpc('rpc_get_my_push_subscription_status', {
+      p_endpoint: sub.endpoint,
+    })) as { data: unknown; error: unknown }
+    if (res.error) return 'off'
+    const row = res.data as { enabled?: boolean } | null
+    return row?.enabled === true ? 'on' : 'off'
+  } catch {
+    return 'off'
+  }
+}
+
+export async function enablePhoneNotifications(): Promise<PhoneNotificationState> {
+  if (!isWebPushSupported()) {
+    return getPhoneNotificationState()
+  }
+
+  // Must invoke Notification.requestPermission immediately inside tap gesture for iOS WebKit.
+  const permission = await Notification.requestPermission()
+  if (permission === 'denied') return 'blocked'
+  if (permission !== 'granted') return 'off'
+
+  const publicKey = await fetchVapidPublicKey()
+  if (!publicKey) return 'not_configured'
+
+  await registerPushServiceWorker()
+  const reg = await navigator.serviceWorker.ready
+  const sub =
+    (await reg.pushManager.getSubscription()) ??
+    (await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
+    }))
+
+  const json = sub.toJSON()
+  const p256dh = json.keys?.p256dh
+  const authSecret = json.keys?.auth
+  if (!sub.endpoint || !p256dh || !authSecret) {
+    throw new Error('This device did not return a usable Web Push subscription.')
+  }
+
+  const client = getSupabaseClient()
+  const { error } = await client.rpc('rpc_save_my_push_subscription', {
+    p_endpoint: sub.endpoint,
+    p_p256dh: p256dh,
+    p_auth: authSecret,
+    p_device_label: getDeviceLabel(),
+  })
+  if (error) {
+    throw new Error(error.message || 'Could not save phone notification settings.')
+  }
+
+  return 'on'
+}
+
+export async function disablePhoneNotifications(
+  reason: 'turned_off' | 'signed_out',
+): Promise<void> {
+  const sub = await getCurrentPushSubscription().catch(() => null)
+  if (!sub) return
+  const client = getSupabaseClient()
+  await Promise.allSettled([
+    client.rpc('rpc_stop_my_push_subscription', {
+      p_endpoint: sub.endpoint,
+      p_reason: reason,
+    }),
+    sub.unsubscribe(),
+  ])
+}
+
+export async function stopPhoneNotificationsBeforeSignOut(): Promise<void> {
+  await Promise.race([
+    disablePhoneNotifications('signed_out'),
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, 1500)
+    }),
+  ])
+}
+
+export function usePhoneNotifications(identityKey: string | null | undefined) {
+  const [state, setState] = useState<PhoneNotificationState>('checking')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const refresh = useCallback(async () => {
+    if (!identityKey) {
+      setState(
+        !isWebPushSupported() && isIOSDevice() && !isInstalledStandaloneApp()
+          ? 'needs_install'
+          : isWebPushSupported()
+            ? 'off'
+            : 'unsupported',
+      )
+      return
+    }
+    try {
+      const next = await getPhoneNotificationState()
+      setState(next)
+    } catch {
+      setState('off')
+    }
+  }, [identityKey])
+
+  useEffect(() => {
+    let active = true
+    void refresh().catch(() => {
+      if (active) setState('off')
+    })
+    return () => {
+      active = false
+    }
+  }, [refresh])
+
+  const enable = useCallback(async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const next = await enablePhoneNotifications()
+      setState(next)
+      if (next === 'not_configured') {
+        setError('Phone push keys are not configured on this environment yet.')
+      }
+      return next
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not enable phone notifications.'
+      setError(msg)
+      return state
+    } finally {
+      setBusy(false)
+    }
+  }, [state])
+
+  const disable = useCallback(async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await disablePhoneNotifications('turned_off')
+      setState('off')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not turn off phone notifications.')
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
+  return { state, busy, error, enable, disable, refresh }
+}

@@ -8,7 +8,10 @@ import './styles/globals.css'
 
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { registerPushServiceWorker } from '@/modules/notifications/pushNotifications'
 import App from './App.tsx'
+
+void registerPushServiceWorker()
 
 const rootElement = document.getElementById('root')
 if (!rootElement) {

@@ -43,4 +43,15 @@ export default tseslint.config(
     files: ['*.config.ts', '*.config.js', 'vite.config.ts', 'vitest.config.ts', 'playwright.config.ts'],
     extends: [tseslint.configs.disableTypeChecked],
   },
+
+  // Service worker uses serviceworker globals and is not part of the Vite app tsconfig
+  {
+    files: ['public/sw.js'],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: {
+      globals: {
+        ...globals.serviceworker,
+      },
+    },
+  },
 )
