@@ -454,4 +454,141 @@ describe('pushNotifications', () => {
     expect(await cleanupOrphanedPushSubscriptionIfUnowned()).toBe(true)
     expect(unsubscribe).toHaveBeenCalledTimes(1)
   })
+
+  it('bounds hanging browser unsubscribe by timeout on sign-out', async () => {
+    const neverEndingUnsubscribe = vi.fn(() => new Promise<boolean>(() => undefined))
+    Object.defineProperty(window, 'Notification', {
+      value: { permission: 'granted' },
+      configurable: true,
+    })
+    Object.defineProperty(window, 'PushManager', {
+      value: function PushManager() {},
+      configurable: true,
+    })
+    const reg = {
+      pushManager: {
+        getSubscription: vi.fn().mockResolvedValue({
+          endpoint: 'https://web.push.apple.com/Q-HANG-UNSUB',
+          unsubscribe: neverEndingUnsubscribe,
+        }),
+      },
+    }
+    setNavigatorProp('serviceWorker', {
+      getRegistration: vi.fn().mockResolvedValue(reg),
+    })
+
+    // Server succeeds while browser unsubscribe hangs -> resolves promptly
+    mockRpc.mockResolvedValueOnce({ data: 1, error: null })
+    await expect(stopPhoneNotificationsBeforeSignOut(25)).resolves.toBeUndefined()
+
+    // Server fails while browser unsubscribe hangs -> rejects promptly after timeout
+    mockRpc.mockRejectedValueOnce(new Error('Network down'))
+    await expect(stopPhoneNotificationsBeforeSignOut(25)).rejects.toThrow(
+      /Could not disconnect phone notifications on this device/i,
+    )
+  })
+
+  it('distinguishes failed or timed-out subscription lookup from genuinely empty subscription', async () => {
+    const getSubscription = vi.fn()
+    Object.defineProperty(window, 'Notification', {
+      value: { permission: 'granted' },
+      configurable: true,
+    })
+    Object.defineProperty(window, 'PushManager', {
+      value: function PushManager() {},
+      configurable: true,
+    })
+    const reg = {
+      pushManager: {
+        getSubscription,
+      },
+    }
+    setNavigatorProp('serviceWorker', {
+      getRegistration: vi.fn().mockResolvedValue(reg),
+    })
+
+    // Rejected lookup during sign-out must NOT pretend there was no subscription
+    getSubscription.mockRejectedValueOnce(new Error('PushManager broken'))
+    await expect(stopPhoneNotificationsBeforeSignOut(25)).rejects.toThrow(
+      /Could not verify phone notifications on this device/i,
+    )
+
+    // Timed-out lookup during sign-out also throws
+    getSubscription.mockImplementationOnce(() => new Promise(() => undefined))
+    await expect(stopPhoneNotificationsBeforeSignOut(25)).rejects.toThrow(
+      /Could not verify phone notifications on this device/i,
+    )
+
+    // Rejected lookup during manual Turn off also throws
+    getSubscription.mockRejectedValueOnce(new Error('PushManager broken'))
+    await expect(disablePhoneNotifications('turned_off')).rejects.toThrow(
+      /Could not verify phone notifications on this device/i,
+    )
+
+    // Genuine null lookup -> no active subscription, resolves cleanly
+    getSubscription.mockResolvedValueOnce(null)
+    await expect(stopPhoneNotificationsBeforeSignOut(25)).resolves.toBeUndefined()
+  })
+
+  it('does not let a delayed login cleanup unsubscribe a newly enabled opt-in', async () => {
+    const unsubscribe = vi.fn().mockResolvedValue(true)
+    const sub = {
+      endpoint: 'https://web.push.apple.com/Q-RACE-OPTIN',
+      toJSON: () => ({
+        endpoint: 'https://web.push.apple.com/Q-RACE-OPTIN',
+        keys: { p256dh: 'p256dh-val', auth: 'auth-val' },
+      }),
+      unsubscribe,
+    }
+    Object.defineProperty(window, 'Notification', {
+      value: {
+        permission: 'granted',
+        requestPermission: vi.fn().mockResolvedValue('granted'),
+      },
+      configurable: true,
+    })
+    Object.defineProperty(window, 'PushManager', {
+      value: function PushManager() {},
+      configurable: true,
+    })
+    const reg = {
+      pushManager: {
+        getSubscription: vi.fn().mockResolvedValue(sub),
+        subscribe: vi.fn().mockResolvedValue(sub),
+      },
+    }
+    setNavigatorProp('serviceWorker', {
+      register: vi.fn().mockResolvedValue(reg),
+      getRegistration: vi.fn().mockResolvedValue(reg),
+      ready: Promise.resolve(reg),
+    })
+
+    let resolveDelayedStatus!: (val: unknown) => void
+    const delayedStatusPromise = new Promise((resolve) => {
+      resolveDelayedStatus = resolve
+    })
+
+    mockInvoke.mockResolvedValueOnce({ data: { publicKey: 'BEl6TestPublicKey123' }, error: null })
+    mockRpc.mockImplementation((fn: string) => {
+      if (fn === 'rpc_get_my_push_subscription_status') {
+        return delayedStatusPromise
+      }
+      if (fn === 'rpc_save_my_push_subscription') {
+        return Promise.resolve({ data: 'sub-uuid-race', error: null })
+      }
+      return Promise.resolve({ data: null, error: null })
+    })
+
+    // Start background login cleanup before user opts in
+    const cleanupPromise = cleanupOrphanedPushSubscriptionIfUnowned()
+
+    // Wait a microtask so cleanup is in-flight waiting on status RPC, then user completes opt-in
+    await Promise.resolve()
+    expect(await enablePhoneNotifications()).toBe('on')
+
+    // Now the stale login cleanup response arrives saying enabled: false
+    resolveDelayedStatus({ data: { enabled: false, device_label: null }, error: null })
+    expect(await cleanupPromise).toBe(false)
+    expect(unsubscribe).not.toHaveBeenCalled()
+  })
 })

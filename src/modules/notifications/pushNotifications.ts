@@ -109,47 +109,70 @@ export async function getPhoneNotificationState(): Promise<PhoneNotificationStat
   }
 }
 
+let pushSubscriptionGeneration = 0
+let pushEnableInFlight = 0
+const SUBSCRIPTION_LOOKUP_FAILED = Symbol('SUBSCRIPTION_LOOKUP_FAILED')
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, onTimeout: () => T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeoutPromise = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(onTimeout()), timeoutMs)
+  })
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer !== undefined) {
+      clearTimeout(timer)
+    }
+  })
+}
+
 export async function enablePhoneNotifications(): Promise<PhoneNotificationState> {
   if (!isWebPushSupported()) {
     return getPhoneNotificationState()
   }
 
-  // Must invoke Notification.requestPermission immediately inside tap gesture for iOS WebKit.
-  const permission = await Notification.requestPermission()
-  if (permission === 'denied') return 'blocked'
-  if (permission !== 'granted') return 'off'
+  pushSubscriptionGeneration += 1
+  pushEnableInFlight += 1
+  try {
+    // Must invoke Notification.requestPermission immediately inside tap gesture for iOS WebKit.
+    const permission = await Notification.requestPermission()
+    if (permission === 'denied') return 'blocked'
+    if (permission !== 'granted') return 'off'
 
-  const publicKey = await fetchVapidPublicKey()
-  if (!publicKey) return 'not_configured'
+    const publicKey = await fetchVapidPublicKey()
+    if (!publicKey) return 'not_configured'
 
-  await registerPushServiceWorker()
-  const reg = await navigator.serviceWorker.ready
-  const sub =
-    (await reg.pushManager.getSubscription()) ??
-    (await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
-    }))
+    await registerPushServiceWorker()
+    const reg = await navigator.serviceWorker.ready
+    const sub =
+      (await reg.pushManager.getSubscription()) ??
+      (await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
+      }))
 
-  const json = sub.toJSON()
-  const p256dh = json.keys?.p256dh
-  const authSecret = json.keys?.auth
-  if (!sub.endpoint || !p256dh || !authSecret) {
-    throw new Error('This device did not return a usable Web Push subscription.')
+    const json = sub.toJSON()
+    const p256dh = json.keys?.p256dh
+    const authSecret = json.keys?.auth
+    if (!sub.endpoint || !p256dh || !authSecret) {
+      throw new Error('This device did not return a usable Web Push subscription.')
+    }
+
+    const client = getSupabaseClient()
+    const { error } = await client.rpc('rpc_save_my_push_subscription', {
+      p_endpoint: sub.endpoint,
+      p_p256dh: p256dh,
+      p_auth: authSecret,
+      p_device_label: getDeviceLabel(),
+    })
+    if (error) {
+      throw new Error(error.message || 'Could not save phone notification settings.')
+    }
+
+    return 'on'
+  } finally {
+    pushEnableInFlight = Math.max(0, pushEnableInFlight - 1)
+    pushSubscriptionGeneration += 1
   }
-
-  const client = getSupabaseClient()
-  const { error } = await client.rpc('rpc_save_my_push_subscription', {
-    p_endpoint: sub.endpoint,
-    p_p256dh: p256dh,
-    p_auth: authSecret,
-    p_device_label: getDeviceLabel(),
-  })
-  if (error) {
-    throw new Error(error.message || 'Could not save phone notification settings.')
-  }
-
-  return 'on'
 }
 
 const PUSH_NAV_CACHE = 'onehub-push-nav'
@@ -278,16 +301,25 @@ export async function disablePhoneNotifications(
   reason: 'turned_off' | 'signed_out',
   options?: { timeoutMs?: number },
 ): Promise<void> {
-  if (reason === 'signed_out') {
-    await clearAllPendingPushState()
-  }
-  const sub = await getCurrentPushSubscription().catch(() => null)
-  if (!sub) return
-  const client = getSupabaseClient()
+  pushSubscriptionGeneration += 1
+  const timeoutMs = Math.max(0, options?.timeoutMs ?? SIGN_OUT_PUSH_TIMEOUT_MS)
 
   if (reason === 'signed_out') {
-    const timeoutMs = Math.max(0, options?.timeoutMs ?? SIGN_OUT_PUSH_TIMEOUT_MS)
-    const serverStopPromise = Promise.race<boolean>([
+    await withTimeout(clearAllPendingPushState().catch(() => undefined), timeoutMs, () => undefined)
+    const sub = await withTimeout<PushSubscription | null | typeof SUBSCRIPTION_LOOKUP_FAILED>(
+      getCurrentPushSubscription().catch(() => SUBSCRIPTION_LOOKUP_FAILED),
+      timeoutMs,
+      () => SUBSCRIPTION_LOOKUP_FAILED,
+    )
+    if (sub === SUBSCRIPTION_LOOKUP_FAILED) {
+      throw new Error(
+        'Could not verify phone notifications on this device. Check your connection and try signing out again.',
+      )
+    }
+    if (!sub) return
+
+    const client = getSupabaseClient()
+    const serverStopPromise = withTimeout<boolean>(
       Promise.resolve(
         client.rpc('rpc_stop_my_push_subscription', {
           p_endpoint: sub.endpoint,
@@ -296,13 +328,16 @@ export async function disablePhoneNotifications(
       )
         .then((res) => !((res as { error?: unknown } | null)?.error))
         .catch(() => false),
-      new Promise<boolean>((resolve) => {
-        setTimeout(() => resolve(false), timeoutMs)
-      }),
-    ])
-    const localUnsubPromise = Promise.resolve(sub.unsubscribe())
-      .then(Boolean)
-      .catch(() => false)
+      timeoutMs,
+      () => false,
+    )
+    const localUnsubPromise = withTimeout<boolean>(
+      Promise.resolve(sub.unsubscribe())
+        .then(Boolean)
+        .catch(() => false),
+      timeoutMs,
+      () => false,
+    )
 
     const [serverStopped, localUnsubscribed] = await Promise.all([
       serverStopPromise,
@@ -316,6 +351,15 @@ export async function disablePhoneNotifications(
     return
   }
 
+  let sub: PushSubscription | null
+  try {
+    sub = await getCurrentPushSubscription()
+  } catch {
+    throw new Error('Could not verify phone notifications on this device. Try turning them off again.')
+  }
+  if (!sub) return
+
+  const client = getSupabaseClient()
   const res = (await client.rpc('rpc_stop_my_push_subscription', {
     p_endpoint: sub.endpoint,
     p_reason: 'turned_off',
@@ -341,20 +385,34 @@ export async function stopPhoneNotificationsBeforeSignOut(
 }
 
 export async function cleanupOrphanedPushSubscriptionIfUnowned(): Promise<boolean> {
-  if (!isWebPushSupported() || Notification.permission !== 'granted') {
+  if (!isWebPushSupported() || Notification.permission !== 'granted' || pushEnableInFlight > 0) {
     return false
   }
+  const startGen = pushSubscriptionGeneration
   const sub = await getCurrentPushSubscription().catch(() => null)
-  if (!sub) return false
+  if (!sub || pushEnableInFlight > 0 || pushSubscriptionGeneration !== startGen) {
+    return false
+  }
   try {
     const client = getSupabaseClient()
     const res = (await client.rpc('rpc_get_my_push_subscription_status', {
       p_endpoint: sub.endpoint,
     })) as { data: unknown; error: unknown }
-    if (res.error) return false
+    if (res.error || pushEnableInFlight > 0 || pushSubscriptionGeneration !== startGen) {
+      return false
+    }
     const row = res.data as { enabled?: boolean } | null
     if (row?.enabled === false) {
-      return await Promise.resolve(sub.unsubscribe())
+      const latestSub = await getCurrentPushSubscription().catch(() => null)
+      if (
+        !latestSub ||
+        latestSub.endpoint !== sub.endpoint ||
+        pushEnableInFlight > 0 ||
+        pushSubscriptionGeneration !== startGen
+      ) {
+        return false
+      }
+      return await Promise.resolve(latestSub.unsubscribe())
         .then(Boolean)
         .catch(() => false)
     }
