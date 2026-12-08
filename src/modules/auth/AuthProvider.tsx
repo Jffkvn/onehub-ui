@@ -76,6 +76,13 @@ export function AuthProvider({
   const authEpochRef = useRef(0)
   const lastUserIdRef = useRef<string | null>(null)
   const lastProfileIdRef = useRef<string | null>(null)
+  const currentSessionRef = useRef<AuthSession | null>(null)
+  const statusRef = useRef<AuthStatus>('initializing')
+
+  const updateStatus = useCallback((next: AuthStatus) => {
+    statusRef.current = next
+    setStatus(next)
+  }, [])
 
   const clearProtectedCache = useCallback(
     (bumpEpoch = true) => {
@@ -125,6 +132,7 @@ export function AuthProvider({
       if (identityEnded || identityChanged) {
         requestVersion.current += 1
         lastProfileIdRef.current = null
+        currentSessionRef.current = null
         authEpochRef.current += 1
         setAuthEpoch(authEpochRef.current)
         syncProtectedAuthSessionFromProvider({
@@ -147,24 +155,46 @@ export function AuthProvider({
       lastUserIdRef.current = nextUserId
     }
 
+    const applyIncomingSession = (nextSession: AuthSession | null, event: string) => {
+      handleSessionTransition(nextSession)
+      if (!nextSession) {
+        currentSessionRef.current = null
+        setSession(null)
+        setSessionResolved(true)
+        setAccess(null)
+        setVerifiedFactorId(undefined)
+        updateStatus('unauthenticated')
+        return
+      }
+      const prev = currentSessionRef.current
+      const sameUser =
+        prev !== null && prev.userId === nextSession.userId && prev.email === nextSession.email
+      const needsReverify = event === 'MFA_CHALLENGE_VERIFIED' || event === 'USER_UPDATED'
+      const alreadyActiveOrLoading =
+        statusRef.current === 'authenticated' ||
+        statusRef.current === 'loading_access' ||
+        statusRef.current === 'mfa_challenge_required' ||
+        statusRef.current === 'mfa_enrollment_required' ||
+        statusRef.current === 'access_denied'
+      if (sameUser && !needsReverify && alreadyActiveOrLoading) {
+        setSessionResolved(true)
+        return
+      }
+      currentSessionRef.current = nextSession
+      setSession(nextSession)
+      setSessionResolved(true)
+      updateStatus('loading_access')
+    }
+
     try {
-      unsubscribe = gateway.subscribe((_event, nextSession) => {
+      unsubscribe = gateway.subscribe((event, nextSession) => {
         if (active) {
-          handleSessionTransition(nextSession)
-          setSession(nextSession)
-          setSessionResolved(true)
-          if (!nextSession) {
-            setAccess(null)
-            setVerifiedFactorId(undefined)
-            setStatus('unauthenticated')
-          } else {
-            setStatus('loading_access')
-          }
+          applyIncomingSession(nextSession, event)
         }
       })
     } catch {
       queueMicrotask(() => {
-        if (active) setStatus('error')
+        if (active) updateStatus('error')
       })
 
       return () => {
@@ -176,21 +206,18 @@ export function AuthProvider({
       .getSession()
       .then((initialSession) => {
         if (active) {
-          handleSessionTransition(initialSession)
-          setSession(initialSession)
-          setSessionResolved(true)
-          setStatus(initialSession ? 'loading_access' : 'unauthenticated')
+          applyIncomingSession(initialSession, 'GET_SESSION')
         }
       })
       .catch(() => {
-        if (active) setStatus('error')
+        if (active) updateStatus('error')
       })
 
     return () => {
       active = false
       unsubscribe()
     }
-  }, [gateway, queryClient])
+  }, [gateway, queryClient, updateStatus])
 
   useEffect(() => {
     const version = ++requestVersion.current
@@ -228,7 +255,7 @@ export function AuthProvider({
             invalidate: true,
             clearStorage: true,
           })
-          setStatus('access_denied')
+          updateStatus('access_denied')
         } else if (factorId && aal !== 'aal2') {
           syncProtectedAuthSessionFromProvider({
             identityKey: expectedUserId ?? nextProfileId,
@@ -236,7 +263,7 @@ export function AuthProvider({
             isReady: false,
             invalidate: true,
           })
-          setStatus('mfa_challenge_required')
+          updateStatus('mfa_challenge_required')
         } else if (nextAccess.mfaRequired && !factorId) {
           syncProtectedAuthSessionFromProvider({
             identityKey: expectedUserId ?? nextProfileId,
@@ -244,20 +271,20 @@ export function AuthProvider({
             isReady: false,
             invalidate: true,
           })
-          setStatus('mfa_enrollment_required')
+          updateStatus('mfa_enrollment_required')
         } else {
           syncProtectedAuthSessionFromProvider({
             identityKey: expectedUserId ?? nextProfileId,
             authEpoch: authEpochRef.current,
             isReady: true,
           })
-          setStatus('authenticated')
+          updateStatus('authenticated')
         }
       })
       .catch(() => {
-        if (requestVersion.current === version) setStatus('error')
+        if (requestVersion.current === version) updateStatus('error')
       })
-  }, [clearProtectedCache, gateway, securityVersion, session, sessionResolved])
+  }, [clearProtectedCache, gateway, securityVersion, session, sessionResolved, updateStatus])
 
   const signIn = useCallback(
     async (email: string, password: string) => {
@@ -266,15 +293,16 @@ export function AuthProvider({
       requestVersion.current += 1
       lastUserIdRef.current = nextSession.userId
       lastProfileIdRef.current = null
+      currentSessionRef.current = nextSession
       clearProtectedCache()
       setAccess(null)
       setVerifiedFactorId(undefined)
       setDevPreviewRole(null)
-      setStatus('loading_access')
+      updateStatus('loading_access')
       setSession(nextSession)
       setSessionResolved(true)
     },
-    [clearProtectedCache, gateway],
+    [clearProtectedCache, gateway, updateStatus],
   )
   const acceptInvite = useCallback(
     async (tokenHash: string) => {
@@ -283,22 +311,24 @@ export function AuthProvider({
       requestVersion.current += 1
       lastUserIdRef.current = nextSession.userId
       lastProfileIdRef.current = null
+      currentSessionRef.current = nextSession
       clearProtectedCache()
       setAccess(null)
       setVerifiedFactorId(undefined)
       setDevPreviewRole(null)
-      setStatus('loading_access')
+      updateStatus('loading_access')
       setSession(nextSession)
       setSessionResolved(true)
       return nextSession
     },
-    [clearProtectedCache, gateway],
+    [clearProtectedCache, gateway, updateStatus],
   )
   const signOut = useCallback(async () => {
     await stopPhoneNotificationsBeforeSignOut()
     requestVersion.current += 1
     lastUserIdRef.current = null
     lastProfileIdRef.current = null
+    currentSessionRef.current = null
     authEpochRef.current += 1
     setAuthEpoch(authEpochRef.current)
     syncProtectedAuthSessionFromProvider({
@@ -316,7 +346,7 @@ export function AuthProvider({
     setAccess(null)
     setVerifiedFactorId(undefined)
     setDevPreviewRole(null)
-    setStatus('unauthenticated')
+    updateStatus('unauthenticated')
     try {
       await gateway.signOut()
     } finally {
@@ -326,7 +356,7 @@ export function AuthProvider({
         queryClient.clear()
       }
     }
-  }, [gateway, queryClient])
+  }, [gateway, queryClient, updateStatus])
   const setInitialPassword = useCallback(
     async (password: string, invitedUserId: string) => {
       const current = await gateway.getSession()
@@ -341,9 +371,9 @@ export function AuthProvider({
     [gateway],
   )
   const refreshSecurity = useCallback(() => {
-    setStatus('loading_access')
+    updateStatus('loading_access')
     setSecurityVersion((current) => current + 1)
-  }, [])
+  }, [updateStatus])
 
   const value = useMemo<AuthContextValue>(
     () => ({

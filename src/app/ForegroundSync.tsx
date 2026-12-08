@@ -7,6 +7,7 @@ export type CrossSessionSyncTopic = 'service' | 'warehouse' | 'all'
 
 const LIVE_SYNC_CHANNEL = 'onehub-live-sync'
 const LIVE_SYNC_EVENT = 'queue-sync'
+const FOREGROUND_SYNC_COOLDOWN_MS = 1500
 
 const foregroundSyncKeys = [
   ['field-services'],
@@ -94,8 +95,12 @@ export function ForegroundSync() {
       }
     }
 
+    let lastSyncAt = 0
     const syncActiveQueues = () => {
       if (document.visibilityState === 'hidden') return
+      const now = Date.now()
+      if (now - lastSyncAt < FOREGROUND_SYNC_COOLDOWN_MS) return
+      lastSyncAt = now
       invalidateTopic('all')
     }
 

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider, useAuth } from './AuthProvider'
@@ -205,5 +205,65 @@ describe('AuthProvider', () => {
     })
     expect(screen.getByTestId('status').textContent).toBe('authenticated')
     expect(gatewaySignOutSpy).not.toHaveBeenCalled()
+  })
+
+  it('deduplicates INITIAL_SESSION and getSession for the same user so access context loads only once', async () => {
+    const gateway = new FakeAuthGateway()
+    gateway.session = { userId: 'usr_1', email: 'test@egypro.co.ug' }
+    const loadAccessSpy = vi.spyOn(gateway, 'loadAccessContext')
+
+    render(
+      <AuthProvider gateway={gateway}>
+        <Consumer />
+      </AuthProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('authenticated')
+    })
+
+    expect(loadAccessSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores TOKEN_REFRESHED for the active user without flashing loading_access or reloading access context', async () => {
+    const gateway = new FakeAuthGateway()
+    gateway.session = { userId: 'usr_1', email: 'test@egypro.co.ug' }
+    let listener: ((event: string, session: AuthSession | null) => void) | undefined
+    gateway.subscribe = (fn) => {
+      listener = fn
+      fn('INITIAL_SESSION', gateway.session)
+      return () => undefined
+    }
+    const loadAccessSpy = vi.spyOn(gateway, 'loadAccessContext')
+    const seenStatuses: string[] = []
+
+    function StatusRecorder() {
+      const auth = useAuth()
+      seenStatuses.push(auth.status)
+      return <Consumer />
+    }
+
+    render(
+      <AuthProvider gateway={gateway}>
+        <StatusRecorder />
+      </AuthProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('authenticated')
+    })
+
+    const countBeforeRefresh = seenStatuses.length
+    await act(async () => {
+      listener?.('TOKEN_REFRESHED', { userId: 'usr_1', email: 'test@egypro.co.ug' })
+      await Promise.resolve()
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('authenticated')
+    })
+
+    expect(seenStatuses.slice(countBeforeRefresh)).not.toContain('loading_access')
+    expect(loadAccessSpy).toHaveBeenCalledTimes(1)
   })
 })
