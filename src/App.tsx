@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react'
-import { BrowserRouter, useNavigate } from 'react-router-dom'
+import { BrowserRouter, useLocation, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { ToastProvider } from '@/components/ui/Toast'
 import { AuthProvider, useAuth } from '@/modules/auth/AuthProvider'
@@ -13,7 +13,9 @@ import {
   clearPendingPushNavigation,
   consumePendingPushNavigation,
   extractPushNotificationId,
+  extractPushNotificationParam,
   peekPendingPushReadIds,
+  stripPushNotificationParam,
 } from '@/modules/notifications/pushNotifications'
 
 const queryClient = new QueryClient({
@@ -26,10 +28,11 @@ const queryClient = new QueryClient({
 })
 
 function PushNavigationListener() {
+  const location = useLocation()
   const navigate = useNavigate()
   const auth = useAuth()
   const qc = useQueryClient()
-  const inFlightReadIdsRef = useRef<Set<string>>(new Set())
+  const inFlightReadPromisesRef = useRef<Map<string, Promise<boolean>>>(new Map())
   const lastCleanedUserIdRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -48,9 +51,10 @@ function PushNavigationListener() {
   }, [auth.session?.userId, auth.status])
 
   const flushPendingReads = useCallback(
-    async (extraId?: unknown) => {
+    async (extraId?: unknown): Promise<Set<string>> => {
+      const succeeded = new Set<string>()
       if (auth.status !== 'authenticated' || !auth.session?.userId) {
-        return
+        return succeeded
       }
       const storedIds = await peekPendingPushReadIds()
       const extraValid = extractPushNotificationId(extraId)
@@ -58,38 +62,89 @@ function PushNavigationListener() {
       if (extraValid) {
         candidates.add(extraValid)
       }
-      if (candidates.size === 0) return
+      if (candidates.size === 0) return succeeded
 
       let updatedAny = false
       for (const id of candidates) {
-        if (inFlightReadIdsRef.current.has(id)) continue
-        inFlightReadIdsRef.current.add(id)
+        const existingPromise = inFlightReadPromisesRef.current.get(id)
+        if (existingPromise) {
+          if (await existingPromise) {
+            succeeded.add(id)
+          }
+          continue
+        }
+        const markPromise = (async () => {
+          try {
+            await notificationsApi.markAsRead(id)
+            await acknowledgePendingPushReadId(id)
+            updatedAny = true
+            return true
+          } catch {
+            // Keep in pending cache for retry on next focus/reload unless expired
+            return false
+          }
+        })()
+        inFlightReadPromisesRef.current.set(id, markPromise)
         try {
-          await notificationsApi.markAsRead(id)
-          await acknowledgePendingPushReadId(id)
-          updatedAny = true
-        } catch {
-          // Keep in pending cache for retry on next focus/reload unless expired
+          if (await markPromise) {
+            succeeded.add(id)
+          }
         } finally {
-          inFlightReadIdsRef.current.delete(id)
+          if (inFlightReadPromisesRef.current.get(id) === markPromise) {
+            inFlightReadPromisesRef.current.delete(id)
+          }
         }
       }
 
       if (updatedAny) {
         await qc.invalidateQueries({ queryKey: ['notifications'] })
       }
+      return succeeded
     },
     [auth.session?.userId, auth.status, qc],
   )
+
+  const handlePushUrlParam = useCallback(async () => {
+    if (auth.status !== 'authenticated' || !auth.session?.userId) {
+      return
+    }
+    const id = extractPushNotificationParam(window.location.search)
+    if (!id) return
+    const startingPathname = window.location.pathname
+    void clearPendingPushNavigation()
+    const readIds = await flushPendingReads(id)
+    if (
+      readIds.has(id) &&
+      window.location.pathname === startingPathname &&
+      extractPushNotificationParam(window.location.search) === id
+    ) {
+      void navigate(
+        stripPushNotificationParam(
+          window.location.pathname,
+          window.location.search,
+          window.location.hash,
+        ),
+        { replace: true },
+      )
+    }
+  }, [auth.session?.userId, auth.status, flushPendingReads, navigate])
 
   useEffect(() => {
     void flushPendingReads()
   }, [flushPendingReads])
 
   useEffect(() => {
+    void handlePushUrlParam()
+  }, [auth.session?.userId, auth.status, handlePushUrlParam, location.pathname, location.search])
+
+  useEffect(() => {
     let followUpTimer: ReturnType<typeof setTimeout> | undefined
 
     const checkPending = () => {
+      if (extractPushNotificationParam(window.location.search)) {
+        void handlePushUrlParam()
+        return
+      }
       void consumePendingPushNavigation().then((path) => {
         if (path) {
           void navigate(path)
@@ -164,7 +219,7 @@ function PushNavigationListener() {
         channel.close()
       }
     }
-  }, [flushPendingReads, navigate])
+  }, [flushPendingReads, handlePushUrlParam, navigate])
   return null
 }
 

@@ -22,8 +22,16 @@ function extractNotificationId(rawId, rawTag) {
   return null
 }
 
-self.addEventListener('install', () => {
-  self.skipWaiting()
+function buildNotificationTargetUrl(safePath, notificationId) {
+  const url = new URL(safePath, self.location.origin)
+  if (notificationId) {
+    url.searchParams.set('push_notification', notificationId)
+  }
+  return url.href
+}
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(self.skipWaiting())
 })
 
 self.addEventListener('activate', (event) => {
@@ -69,11 +77,11 @@ self.addEventListener('notificationclick', (event) => {
       ? event.notification.data.url
       : '/'
   const safePath = rawPath.startsWith('/') && !rawPath.startsWith('//') ? rawPath : '/'
-  const targetUrl = new URL(safePath, self.location.origin).href
   const notificationId = extractNotificationId(
     event.notification.data && event.notification.data.notificationId,
     event.notification.tag,
   )
+  const targetUrl = buildNotificationTargetUrl(safePath, notificationId)
 
   event.waitUntil(
     (async () => {
@@ -142,9 +150,20 @@ self.addEventListener('notificationclick', (event) => {
           }
         }
         const openWindow = matchingWindows[0]
-        await openWindow.focus().catch(() => undefined)
+        let navigatedClient = null
         if ('navigate' in openWindow && typeof openWindow.navigate === 'function') {
-          await openWindow.navigate(targetUrl).catch(() => undefined)
+          navigatedClient = await openWindow.navigate(targetUrl).catch(() => null)
+        }
+        const didNavigate =
+          Boolean(navigatedClient) &&
+          (typeof navigatedClient.url !== 'string' || navigatedClient.url === targetUrl)
+        if (didNavigate) {
+          await navigatedClient.focus().catch(() => undefined)
+          return
+        }
+        const opened = await self.clients.openWindow(targetUrl).catch(() => null)
+        if (!opened) {
+          await openWindow.focus().catch(() => undefined)
         }
         return
       }

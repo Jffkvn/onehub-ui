@@ -225,6 +225,23 @@ export function extractPushNotificationId(raw: unknown): string | null {
   return match ? match[1] : null
 }
 
+export function extractPushNotificationParam(search: string): string | null {
+  if (!search) return null
+  const raw = new URLSearchParams(search).get('push_notification')
+  return extractPushNotificationId(raw)
+}
+
+export function stripPushNotificationParam(
+  pathname: string,
+  search: string,
+  hash: string,
+): string {
+  const params = new URLSearchParams(search)
+  params.delete('push_notification')
+  const nextSearch = params.toString()
+  return `${pathname}${nextSearch ? `?${nextSearch}` : ''}${hash}`
+}
+
 export async function consumePendingPushNavigation(): Promise<string | null> {
   if (typeof caches === 'undefined') return null
   try {
