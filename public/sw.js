@@ -121,11 +121,28 @@ self.addEventListener('notificationclick', (event) => {
       } catch {
         // Ignore Cache Storage errors and still focus or open window
       }
+      const message = { type: 'ONEHUB_NAVIGATE', path: safePath, notificationId }
+      try {
+        if (typeof BroadcastChannel === 'function') {
+          const channel = new BroadcastChannel(PENDING_NAV_CACHE)
+          channel.postMessage(message)
+          channel.close()
+        }
+      } catch {
+        // Ignore BroadcastChannel errors
+      }
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-      const openWindow = windows.find((win) => win.url.startsWith(self.location.origin))
-      if (openWindow) {
-        await openWindow.focus()
-        openWindow.postMessage({ type: 'ONEHUB_NAVIGATE', path: safePath, notificationId })
+      const matchingWindows = windows.filter((win) => win.url.startsWith(self.location.origin))
+      if (matchingWindows.length > 0) {
+        for (const win of matchingWindows) {
+          try {
+            win.postMessage(message)
+          } catch {
+            // Ignore postMessage errors on individual clients
+          }
+        }
+        const openWindow = matchingWindows[0]
+        await openWindow.focus().catch(() => undefined)
         if ('navigate' in openWindow && typeof openWindow.navigate === 'function') {
           await openWindow.navigate(targetUrl).catch(() => undefined)
         }

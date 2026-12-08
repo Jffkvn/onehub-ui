@@ -87,6 +87,8 @@ function PushNavigationListener() {
   }, [flushPendingReads])
 
   useEffect(() => {
+    let followUpTimer: ReturnType<typeof setTimeout> | undefined
+
     const checkPending = () => {
       void consumePendingPushNavigation().then((path) => {
         if (path) {
@@ -96,21 +98,28 @@ function PushNavigationListener() {
       void flushPendingReads()
     }
 
+    const scheduleCheckWithFollowUp = () => {
+      checkPending()
+      if (followUpTimer !== undefined) {
+        clearTimeout(followUpTimer)
+      }
+      followUpTimer = setTimeout(checkPending, 350)
+    }
+
     checkPending()
 
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
-        checkPending()
+        scheduleCheckWithFollowUp()
       }
     }
 
-    window.addEventListener('focus', checkPending)
-    window.addEventListener('pageshow', checkPending)
+    window.addEventListener('focus', scheduleCheckWithFollowUp)
+    window.addEventListener('pageshow', scheduleCheckWithFollowUp)
     document.addEventListener('visibilitychange', onVisibility)
 
-    const hasSw = typeof navigator !== 'undefined' && 'serviceWorker' in navigator
-    const onMessage = (event: MessageEvent) => {
-      const data = event.data as {
+    const handlePushMessage = (rawData: unknown) => {
+      const data = rawData as {
         type?: unknown
         path?: unknown
         notificationId?: unknown
@@ -121,16 +130,38 @@ function PushNavigationListener() {
       void navigate(data.path)
       void flushPendingReads(data.notificationId)
     }
+
+    const hasSw = typeof navigator !== 'undefined' && 'serviceWorker' in navigator
+    const onMessage = (event: MessageEvent) => {
+      handlePushMessage(event.data)
+    }
     if (hasSw) {
       navigator.serviceWorker.addEventListener('message', onMessage)
     }
 
+    let channel: BroadcastChannel | null = null
+    if (typeof BroadcastChannel === 'function') {
+      try {
+        channel = new BroadcastChannel('onehub-push-nav')
+        channel.addEventListener('message', onMessage)
+      } catch {
+        channel = null
+      }
+    }
+
     return () => {
-      window.removeEventListener('focus', checkPending)
-      window.removeEventListener('pageshow', checkPending)
+      if (followUpTimer !== undefined) {
+        clearTimeout(followUpTimer)
+      }
+      window.removeEventListener('focus', scheduleCheckWithFollowUp)
+      window.removeEventListener('pageshow', scheduleCheckWithFollowUp)
       document.removeEventListener('visibilitychange', onVisibility)
       if (hasSw) {
         navigator.serviceWorker.removeEventListener('message', onMessage)
+      }
+      if (channel) {
+        channel.removeEventListener('message', onMessage)
+        channel.close()
       }
     }
   }, [flushPendingReads, navigate])
