@@ -13,6 +13,7 @@ export function TotpChallengePage() {
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
 
   return (
     <AuthLayout
@@ -72,8 +73,23 @@ export function TotpChallengePage() {
         <Button
           variant="ghost"
           size="md"
+          loading={signingOut}
+          disabled={signingOut}
           onClick={() => {
-            void auth.signOut().catch(() => undefined)
+            setError('')
+            setSigningOut(true)
+            void auth
+              .signOut()
+              .catch((err: unknown) => {
+                setError(
+                  err instanceof Error && err.message
+                    ? err.message
+                    : 'Could not sign out right now. Please try again.',
+                )
+              })
+              .finally(() => {
+                setSigningOut(false)
+              })
           }}
           className="w-full text-muted hover:text-ink"
           leftIcon={<LogOut className="h-4 w-4" />}

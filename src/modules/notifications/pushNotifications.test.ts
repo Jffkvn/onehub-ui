@@ -1,3 +1,4 @@
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   acknowledgePendingPushReadId,
@@ -11,6 +12,7 @@ import {
   getPhoneNotificationState,
   peekPendingPushReadIds,
   stopPhoneNotificationsBeforeSignOut,
+  usePhoneNotifications,
 } from './pushNotifications'
 
 const { mockRpc, mockInvoke } = vi.hoisted(() => ({
@@ -590,5 +592,264 @@ describe('pushNotifications', () => {
     resolveDelayedStatus({ data: { enabled: false, device_label: null }, error: null })
     expect(await cleanupPromise).toBe(false)
     expect(unsubscribe).not.toHaveBeenCalled()
+  })
+
+  it('uses a single shared timeout budget on sign-out instead of stacking timeouts', async () => {
+    const neverEnding = () => new Promise<never>(() => undefined)
+    Object.defineProperty(window, 'Notification', {
+      value: { permission: 'granted' },
+      configurable: true,
+    })
+    Object.defineProperty(window, 'PushManager', {
+      value: function PushManager() {},
+      configurable: true,
+    })
+    Object.defineProperty(window, 'caches', {
+      value: { open: vi.fn(neverEnding) },
+      configurable: true,
+    })
+    const reg = {
+      pushManager: {
+        getSubscription: vi.fn().mockResolvedValue({
+          endpoint: 'https://web.push.apple.com/Q-SINGLE-BUDGET',
+          unsubscribe: neverEnding,
+        }),
+      },
+    }
+    setNavigatorProp('serviceWorker', {
+      getRegistration: vi.fn().mockResolvedValue(reg),
+    })
+    mockRpc.mockImplementation(neverEnding)
+
+    const started = Date.now()
+    await expect(stopPhoneNotificationsBeforeSignOut(40)).rejects.toThrow(
+      /Could not disconnect phone notifications on this device/i,
+    )
+    expect(Date.now() - started).toBeLessThan(110)
+  })
+
+  it('bounds hanging manual Turn off across lookup, server revoke, and browser unsubscribe', async () => {
+    const getSubscription = vi.fn()
+    Object.defineProperty(window, 'Notification', {
+      value: { permission: 'granted' },
+      configurable: true,
+    })
+    Object.defineProperty(window, 'PushManager', {
+      value: function PushManager() {},
+      configurable: true,
+    })
+    const reg = {
+      pushManager: {
+        getSubscription,
+      },
+    }
+    setNavigatorProp('serviceWorker', {
+      getRegistration: vi.fn().mockResolvedValue(reg),
+    })
+
+    // 1. Lookup hangs -> rejects promptly
+    getSubscription.mockImplementationOnce(() => new Promise(() => undefined))
+    await expect(disablePhoneNotifications('turned_off', { timeoutMs: 25 })).rejects.toThrow(
+      /Could not verify phone notifications on this device/i,
+    )
+
+    // 2. Server revoke hangs -> rejects promptly
+    getSubscription.mockResolvedValueOnce({
+      endpoint: 'https://web.push.apple.com/Q-TURNOFF-HANG-RPC',
+      unsubscribe: vi.fn().mockResolvedValue(true),
+    })
+    mockRpc.mockImplementationOnce(() => new Promise(() => undefined))
+    await expect(disablePhoneNotifications('turned_off', { timeoutMs: 25 })).rejects.toThrow(
+      /Could not turn off phone notifications on the server/i,
+    )
+
+    // 3. Local browser unsubscribe hangs -> rejects promptly
+    getSubscription.mockResolvedValueOnce({
+      endpoint: 'https://web.push.apple.com/Q-TURNOFF-HANG-UNSUB',
+      unsubscribe: vi.fn(() => new Promise<boolean>(() => undefined)),
+    })
+    mockRpc.mockResolvedValueOnce({ data: 1, error: null })
+    await expect(disablePhoneNotifications('turned_off', { timeoutMs: 25 })).rejects.toThrow(
+      /could not clear its local subscription/i,
+    )
+  })
+
+  it('waits for an already-in-progress cleanup unsubscribe before opting in and rejects if it stalls', async () => {
+    const oldSub = {
+      endpoint: 'https://web.push.apple.com/Q-OLD-DOOMED',
+      toJSON: () => ({
+        endpoint: 'https://web.push.apple.com/Q-OLD-DOOMED',
+        keys: { p256dh: 'old-p256dh', auth: 'old-auth' },
+      }),
+      unsubscribe: vi.fn(),
+    }
+    const freshSub = {
+      endpoint: 'https://web.push.apple.com/Q-FRESH-OPTIN',
+      toJSON: () => ({
+        endpoint: 'https://web.push.apple.com/Q-FRESH-OPTIN',
+        keys: { p256dh: 'fresh-p256dh', auth: 'fresh-auth' },
+      }),
+      unsubscribe: vi.fn().mockResolvedValue(true),
+    }
+
+    let currentSub: typeof oldSub | typeof freshSub | null = oldSub
+    let resolveInFlightUnsubscribe!: (v: boolean) => void
+    oldSub.unsubscribe.mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveInFlightUnsubscribe = (v: boolean) => {
+            if (v) currentSub = null
+            resolve(v)
+          }
+        }),
+    )
+
+    const callOrder: string[] = []
+    const requestPermission = vi.fn().mockImplementation(() => {
+      callOrder.push('requestPermission')
+      return Promise.resolve('granted')
+    })
+
+    Object.defineProperty(window, 'Notification', {
+      value: { permission: 'granted', requestPermission },
+      configurable: true,
+    })
+    Object.defineProperty(window, 'PushManager', {
+      value: function PushManager() {},
+      configurable: true,
+    })
+    const subscribe = vi.fn().mockImplementation(() => {
+      callOrder.push('subscribe')
+      currentSub = freshSub
+      return Promise.resolve(freshSub)
+    })
+    const reg = {
+      pushManager: {
+        getSubscription: vi.fn(() => Promise.resolve(currentSub)),
+        subscribe,
+      },
+    }
+    setNavigatorProp('serviceWorker', {
+      register: vi.fn().mockResolvedValue(reg),
+      getRegistration: vi.fn().mockResolvedValue(reg),
+      ready: Promise.resolve(reg),
+    })
+
+    mockInvoke.mockImplementation(() => {
+      callOrder.push('fetchVapidKey')
+      return Promise.resolve({ data: { publicKey: 'BEl6TestPublicKey123' }, error: null })
+    })
+    mockRpc.mockImplementation((fn: string) => {
+      if (fn === 'rpc_get_my_push_subscription_status') {
+        return Promise.resolve({ data: { enabled: false, device_label: null }, error: null })
+      }
+      if (fn === 'rpc_save_my_push_subscription') {
+        callOrder.push('saveRpc')
+        return Promise.resolve({ data: 'sub-uuid-fresh', error: null })
+      }
+      return Promise.resolve({ data: null, error: null })
+    })
+
+    // Start login cleanup and advance until latestSub.unsubscribe() is mid-flight
+    const cleanupPromise = cleanupOrphanedPushSubscriptionIfUnowned()
+    await waitFor(() => expect(oldSub.unsubscribe).toHaveBeenCalledTimes(1))
+
+    // User taps Enable phone notifications while oldSub.unsubscribe() is still in flight
+    const enablePromise = enablePhoneNotifications({ timeoutMs: 200 })
+    await waitFor(() => expect(requestPermission).toHaveBeenCalledTimes(1))
+    // Must not subscribe or save before the in-progress unsubscribe finishes
+    expect(subscribe).not.toHaveBeenCalled()
+
+    // Finish the old unsubscribe; Enable now creates and saves the fresh subscription
+    resolveInFlightUnsubscribe(true)
+    expect(await cleanupPromise).toBe(true)
+    expect(await enablePromise).toBe('on')
+    expect(callOrder).toEqual(['requestPermission', 'fetchVapidKey', 'subscribe', 'saveRpc'])
+    expect(mockRpc).toHaveBeenCalledWith(
+      'rpc_save_my_push_subscription',
+      expect.objectContaining({
+        p_endpoint: 'https://web.push.apple.com/Q-FRESH-OPTIN',
+      }),
+    )
+
+    // Case 2: If in-progress cleanup unsubscribe stalls past timeout, opt-in fails cleanly instead of saving doomed endpoint
+    let releaseStalled!: (v: boolean) => void
+    currentSub = oldSub
+    oldSub.unsubscribe.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          releaseStalled = resolve
+        }),
+    )
+    const stalledCleanup = cleanupOrphanedPushSubscriptionIfUnowned()
+    await waitFor(() => expect(oldSub.unsubscribe).toHaveBeenCalledTimes(2))
+    await expect(enablePhoneNotifications({ timeoutMs: 25 })).rejects.toThrow(
+      /Previous phone notification cleanup is still finishing/i,
+    )
+    releaseStalled(true)
+    await stalledCleanup
+  })
+
+  it('keeps On and Off aligned with last confirmed state when Enable or Turn off fails', async () => {
+    const unsubscribe = vi.fn().mockResolvedValue(false)
+    Object.defineProperty(window, 'Notification', {
+      value: {
+        permission: 'granted',
+        requestPermission: vi.fn().mockResolvedValue('granted'),
+      },
+      configurable: true,
+    })
+    Object.defineProperty(window, 'PushManager', {
+      value: function PushManager() {},
+      configurable: true,
+    })
+    const reg = {
+      pushManager: {
+        getSubscription: vi.fn().mockResolvedValue({
+          endpoint: 'https://web.push.apple.com/Q-HOOK-STATE',
+          toJSON: () => ({
+            endpoint: 'https://web.push.apple.com/Q-HOOK-STATE',
+            keys: { p256dh: 'k1', auth: 'k2' },
+          }),
+          unsubscribe,
+        }),
+      },
+    }
+    setNavigatorProp('serviceWorker', {
+      register: vi.fn().mockResolvedValue(reg),
+      getRegistration: vi.fn().mockResolvedValue(reg),
+      ready: Promise.resolve(reg),
+    })
+
+    // Initial confirmed state is 'on'
+    mockRpc.mockResolvedValueOnce({ data: { enabled: true, device_label: 'iPhone' }, error: null })
+    const { result } = renderHook(() => usePhoneNotifications('user-1'))
+    await waitFor(() => expect(result.current.state).toBe('on'))
+
+    // Even if server revoke succeeded, browser unsubscribe returned false -> state MUST remain 'on' (not falsely 'off')
+    mockRpc.mockResolvedValueOnce({ data: 1, error: null })
+    await act(async () => {
+      await result.current.disable()
+    })
+    expect(result.current.state).toBe('on')
+    expect(result.current.error).toMatch(/could not clear its local subscription/i)
+
+    // When both server revoke and local unsubscribe succeed -> transitions to confirmed 'off'
+    mockRpc.mockResolvedValueOnce({ data: 1, error: null })
+    unsubscribe.mockResolvedValueOnce(true)
+    await act(async () => {
+      await result.current.disable()
+    })
+    expect(result.current.state).toBe('off')
+    expect(result.current.error).toBeNull()
+
+    // When Enable fails to save on server -> state stays 'off' with visible error
+    mockInvoke.mockResolvedValueOnce({ data: { publicKey: 'BEl6TestPublicKey123' }, error: null })
+    mockRpc.mockResolvedValueOnce({ data: null, error: { message: 'Save denied' } })
+    await act(async () => {
+      await result.current.enable()
+    })
+    expect(result.current.state).toBe('off')
+    expect(result.current.error).toMatch(/Save denied/i)
   })
 })

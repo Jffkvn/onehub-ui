@@ -16,6 +16,7 @@ export function TotpEnrollmentPage() {
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
   const [showSecret, setShowSecret] = useState(false)
   const enrollmentRequest = useRef<Promise<TotpEnrollment> | undefined>(undefined)
 
@@ -116,8 +117,23 @@ export function TotpEnrollmentPage() {
           <Button
             variant="ghost"
             size="md"
+            loading={signingOut}
+            disabled={signingOut}
             onClick={() => {
-              void auth.signOut().catch(() => undefined)
+              setError('')
+              setSigningOut(true)
+              void auth
+                .signOut()
+                .catch((err: unknown) => {
+                  setError(
+                    err instanceof Error && err.message
+                      ? err.message
+                      : 'Could not sign out right now. Please try again.',
+                  )
+                })
+                .finally(() => {
+                  setSigningOut(false)
+                })
             }}
             className="w-full text-muted hover:text-ink"
           >
