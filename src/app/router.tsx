@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import { AppShell } from '@/components/patterns/AppShell'
@@ -52,7 +52,9 @@ const WarehouseRequestDetailPage = lazy(() =>
 const InventoryCatalogPage = lazy(() =>
   import('@/modules/warehouse/catalog/InventoryCatalogPage').then((m) => ({ default: m.InventoryCatalogPage })),
 )
-const EmployeeEquipmentPage = lazy(() => import('@/modules/warehouse/employee-equipment/EmployeeEquipmentPage'))
+const loadEmployeeEquipmentPage = () =>
+  import('@/modules/warehouse/employee-equipment/EmployeeEquipmentPage')
+const EmployeeEquipmentPage = lazy(loadEmployeeEquipmentPage)
 const WarehouseSettingsPage = lazy(() => import('@/modules/warehouse/settings/WarehouseSettingsPage'))
 const ReceivingPage = lazy(() =>
   import('@/modules/warehouse/stock/ReceivingPage').then((m) => ({ default: m.ReceivingPage })),
@@ -129,21 +131,21 @@ const EmployeeDetailPage = lazy(() =>
 const HrSetupPage = lazy(() =>
   import('@/modules/hr/pages/HrSetupPage').then((m) => ({ default: m.HrSetupPage })),
 )
-const MyWorkspacePage = lazy(() =>
+const loadMyWorkspacePage = () =>
   import('@/modules/portal/pages/MyWorkspacePage').then((m) => ({
     default: m.MyWorkspacePage,
-  })),
-)
-const ProfilePage = lazy(() =>
+  }))
+const MyWorkspacePage = lazy(loadMyWorkspacePage)
+const loadProfilePage = () =>
   import('@/modules/portal/pages/ProfilePage').then((m) => ({
     default: m.ProfilePage,
-  })),
-)
-const MyAttendancePage = lazy(() =>
+  }))
+const ProfilePage = lazy(loadProfilePage)
+const loadMyAttendancePage = () =>
   import('@/modules/attendance/pages/MyAttendancePage').then((m) => ({
     default: m.MyAttendancePage,
-  })),
-)
+  }))
+const MyAttendancePage = lazy(loadMyAttendancePage)
 const AttendanceAdminPage = lazy(() =>
   import('@/modules/attendance/pages/AttendanceAdminPage').then((m) => ({
     default: m.AttendanceAdminPage,
@@ -166,16 +168,16 @@ const ServiceDispatchPage = lazy(() =>
     default: m.ServiceDispatchPage,
   })),
 )
-const MyServiceJobsPage = lazy(() =>
+const loadMyServiceJobsPage = () =>
   import('@/modules/field-services/pages/MyServiceJobsPage').then((m) => ({
     default: m.MyServiceJobsPage,
-  })),
-)
-const ServiceRequestDetailPage = lazy(() =>
+  }))
+const MyServiceJobsPage = lazy(loadMyServiceJobsPage)
+const loadServiceRequestDetailPage = () =>
   import('@/modules/field-services/pages/ServiceRequestDetailPage').then((m) => ({
     default: m.ServiceRequestDetailPage,
-  })),
-)
+  }))
+const ServiceRequestDetailPage = lazy(loadServiceRequestDetailPage)
 const ServiceMotorbikesPage = lazy(() =>
   import('@/modules/field-services/pages/ServiceMotorbikesPage').then((m) => ({
     default: m.ServiceMotorbikesPage,
@@ -219,9 +221,37 @@ function LegacyProjectCashLink({ detail = false }: { detail?: boolean }) {
   return <Navigate to={{ pathname, search }} replace />
 }
 
+const CORE_MOBILE_LOADERS = [
+  loadMyWorkspacePage,
+  loadProfilePage,
+  loadMyAttendancePage,
+  loadMyServiceJobsPage,
+  loadServiceRequestDetailPage,
+  loadEmployeeEquipmentPage,
+] as const
+
 function ProtectedShellLayout() {
   const location = useLocation()
   const navigate = useNavigate()
+
+  useEffect(() => {
+    if (import.meta.env.MODE === 'test' || typeof window === 'undefined') return
+    const prefetchCoreTabs = () => {
+      for (const loader of CORE_MOBILE_LOADERS) {
+        void loader().catch(() => undefined)
+      }
+    }
+    const idleApi = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }
+    if (typeof idleApi.requestIdleCallback === 'function') {
+      const idleId = idleApi.requestIdleCallback(prefetchCoreTabs, { timeout: 2500 })
+      return () => idleApi.cancelIdleCallback?.(idleId)
+    }
+    const timer = window.setTimeout(prefetchCoreTabs, 1200)
+    return () => window.clearTimeout(timer)
+  }, [])
 
   return (
     <AppShell

@@ -18,6 +18,15 @@
         }
       } catch (e) {}
     </script>
+    <style>
+      html, body { margin: 0; background-color: #f5f6f8; color: #0d1626; font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif; }
+      html.dark, html.dark body { background-color: #0d1626; color: #e8ecf4; }
+      #oh-boot { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+      #oh-boot-ring { width: 44px; height: 44px; border-radius: 9999px; border: 3px solid rgba(0, 192, 139, 0.22); border-top-color: #00c08b; animation: oh-spin 0.85s linear infinite; }
+      #oh-boot-text { margin: 0; font-size: 13px; font-weight: 600; color: #3d4757; }
+      html.dark #oh-boot-text { color: #a8b4c8; }
+      @keyframes oh-spin { to { transform: rotate(360deg); } }
+    </style>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -31,7 +40,12 @@
     <title>OneHub</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="oh-boot" aria-busy="true">
+        <div id="oh-boot-ring" aria-hidden="true"></div>
+        <p id="oh-boot-text">Loading OneHub…</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
