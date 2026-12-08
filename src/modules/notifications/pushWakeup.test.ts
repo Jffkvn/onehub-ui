@@ -141,6 +141,49 @@ describe('sw.js notificationclick iOS warm-resume', () => {
     })
   })
 
+  it('parses RFC 8030 declarative payloads cleanly on non-declarative browsers without passing navigate option', async () => {
+    const notifId = 'f1560653-60f0-448a-9209-1f34824286e6'
+    const { listeners, showNotificationMock } = setupSwHarness()
+    const pushHandler = listeners.get('push') as ((event: SwPushEvent) => void) | undefined
+    expect(pushHandler).toBeDefined()
+
+    const waited: Promise<unknown>[] = []
+    pushHandler?.({
+      data: {
+        json: () => ({
+          web_push: 8030,
+          notification: {
+            title: 'New job assigned · SRV-2026-0009',
+            body: 'Open OneHub to review site details and start.',
+            navigate: `https://egypro-onehub-staging.pages.dev/services/requests/req-9?service_request=req-9&push_notification=${notifId}`,
+            tag: `onehub:${notifId}`,
+            icon: 'https://egypro-onehub-staging.pages.dev/icon-192.png',
+            silent: false,
+            data: {
+              url: '/services/requests/req-9?service_request=req-9',
+              notificationId: notifId,
+            },
+          },
+        }),
+        text: () => '',
+      },
+      waitUntil: (p) => {
+        waited.push(p)
+      },
+    })
+    await Promise.all(waited)
+
+    expect(showNotificationMock).toHaveBeenCalledTimes(1)
+    expect(showNotificationMock.mock.calls[0]?.[0]).toBe('New job assigned · SRV-2026-0009')
+    const opts = showNotificationMock.mock.calls[0]?.[1] as Record<string, unknown>
+    expect(opts).not.toHaveProperty('navigate')
+    expect(opts.tag).toBe(`onehub:${notifId}`)
+    expect(opts.data).toEqual({
+      url: '/services/requests/req-9?service_request=req-9',
+      notificationId: notifId,
+    })
+  })
+
   it('falls back to clients.openWindow with push_notification query param when openWindow.navigate returns null', async () => {
     const notifId = 'f1560653-60f0-448a-9209-1f34824286e6'
     const ticketPath =

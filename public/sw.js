@@ -22,6 +22,24 @@ function extractNotificationId(rawId, rawTag) {
   return null
 }
 
+function safeNotificationPath(rawUrl) {
+  if (typeof rawUrl !== 'string') return '/'
+  const trimmed = rawUrl.trim()
+  if (!trimmed) return '/'
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed
+  }
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.origin === self.location.origin) {
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`
+    }
+  } catch {
+    // Fall back to home if invalid URL
+  }
+  return '/'
+}
+
 function buildNotificationTargetUrl(safePath, notificationId) {
   const url = new URL(safePath, self.location.origin)
   if (notificationId) {
@@ -48,15 +66,36 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  const title = typeof payload.title === 'string' && payload.title.trim() ? payload.title.trim() : 'OneHub'
+  const notif =
+    payload && typeof payload.notification === 'object' && payload.notification !== null
+      ? payload.notification
+      : payload
+  const notifData = notif && typeof notif.data === 'object' && notif.data !== null ? notif.data : {}
+  const title =
+    typeof notif.title === 'string' && notif.title.trim() ? notif.title.trim() : 'OneHub'
   const body =
-    typeof payload.body === 'string' && payload.body.trim()
-      ? payload.body.trim()
+    typeof notif.body === 'string' && notif.body.trim()
+      ? notif.body.trim()
       : 'Open OneHub to view this update.'
-  const rawUrl = typeof payload.url === 'string' ? payload.url.trim() : '/'
-  const safePath = rawUrl.startsWith('/') && !rawUrl.startsWith('//') ? rawUrl : '/'
-  const tag = typeof payload.tag === 'string' && payload.tag.trim() ? payload.tag.trim() : undefined
-  const notificationId = extractNotificationId(payload.notificationId, tag)
+  const rawUrl =
+    typeof notifData.url === 'string' && notifData.url.trim()
+      ? notifData.url
+      : typeof notif.navigate === 'string' && notif.navigate.trim()
+        ? notif.navigate
+        : typeof payload.url === 'string'
+          ? payload.url
+          : '/'
+  const safePath = safeNotificationPath(rawUrl)
+  const tag =
+    typeof notif.tag === 'string' && notif.tag.trim()
+      ? notif.tag.trim()
+      : typeof payload.tag === 'string' && payload.tag.trim()
+        ? payload.tag.trim()
+        : undefined
+  const notificationId = extractNotificationId(
+    notifData.notificationId || payload.notificationId,
+    tag,
+  )
 
   event.waitUntil(
     self.registration.showNotification(title, {
