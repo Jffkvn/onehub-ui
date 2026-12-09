@@ -134,6 +134,10 @@ describe('Organisation Structure', () => {
       const managerCard = card(manager)
       return document.getElementById(managerCard.getAttribute('aria-controls')!)!
     }
+    expect(within(directReports(/^Amina Okello, Chief Finance Officer/))
+      .getByRole('button', { name: /^Faith Namusoke, Human Resource Manager/ })).toBeInTheDocument()
+    expect(within(directReports(/^John Juma, Managing Director/))
+      .queryByRole('button', { name: /^Faith Namusoke, Human Resource Manager/ })).not.toBeInTheDocument()
     const leads = [...directReports(/^Julia Moore, Head of Projects/).children].map((branch) =>
       branch.querySelector('[data-chart-person]')?.getAttribute('aria-label')?.split(', ')[1])
     expect(leads).toEqual([
@@ -153,6 +157,11 @@ describe('Organisation Structure', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'All staff' }))
     fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+    const staffChart = screen.getByRole('region', { name: 'Organisation chart' })
+    const md = within(staffChart).getByRole('button', { name: /^John Juma, Managing Director/ })
+    const mdReports = document.getElementById(md.getAttribute('aria-controls')!)!
+    expect(within(mdReports)
+      .getByRole('button', { name: /^Faith Namusoke, Human Resource Manager/ })).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: /, Warehouse Assistant,/ })).toHaveLength(4)
     expect(screen.getAllByRole('button', { name: /, Operations Assistant,/ })).toHaveLength(4)
 

@@ -39,7 +39,7 @@ export function getDemoOrganisation(employees: OrganisationPerson[]): Organisati
   return [
     md,
     cfo,
-    { ...hr, manager_id: md.id, is_top_level: false },
+    { ...hr, manager_id: cfo.id, is_top_level: false },
     { ...office, manager_id: hr.id, is_top_level: false },
     { ...projects, name: 'Julia Moore', title: 'Head of Projects', manager_id: md.id, is_top_level: false },
     { ...warehouse, department: 'Warehouse', manager_id: cfo.id, is_top_level: false },
