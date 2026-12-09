@@ -65,11 +65,13 @@ export type WorkLoad = {
 
 export type WorkQueue = {
   key: string
+  eyebrow?: string
   title: string
   context: string
   empty: string
   rows: WorkRow[]
   count?: number
+  displayValue?: string
   load: WorkLoad
   priority?: 'warning' | 'danger'
   accent?: WorkAccent
@@ -159,7 +161,7 @@ export function WorkDashboard({
   )
   const cards = queues.length > 0 && (
     <section aria-label="Work queues" className={cn('grid gap-3 sm:grid-cols-2',
-      queues.length === 3 ? 'lg:grid-cols-3' : 'xl:grid-cols-4')}>
+      queues.length === 3 ? 'lg:grid-cols-3' : queues.length === 4 ? 'lg:grid-cols-4' : 'xl:grid-cols-4')}>
       {queues.map((queue) => {
         const totalCount = queue.count ?? queue.rows.length
         const isSettled = !queue.load.isPending && !queue.load.isError
@@ -167,16 +169,20 @@ export function WorkDashboard({
         const hasAttention = Boolean(queue.priority && totalCount > 0 && isSettled)
         return (
           <Link key={queue.key} to={'?focus=' + queue.key}
-            className={cn(workPanel, 'group flex items-start justify-between gap-2 hover:border-emerald focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald',
+            className={cn('min-w-0 rounded-xl border border-line bg-surface p-4',
+              'group flex items-start justify-between gap-2 hover:border-emerald focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald',
               hasAttention && queue.priority && workCardTones[queue.priority])}>
-            <div className="flex min-w-0 items-start gap-3">
-              {queue.accent && <WorkIcon {...queue.accent} />}
+            <div className="flex min-w-0 items-start gap-2.5">
+              {queue.accent && <WorkIcon {...queue.accent} className="size-9" />}
               <div className="min-w-0">
-                <p className="break-words text-base font-medium text-ink">{queue.title}</p>
-                <p className={cn('mt-1 font-display text-3xl font-semibold tabular-nums', isEmpty ? 'text-muted' : 'text-ink')}>
-                  {queue.load.isPending || queue.load.isError ? '—' : totalCount.toLocaleString('en-UG')}
+                {queue.eyebrow && (
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">{queue.eyebrow}</p>
+                )}
+                <p className="break-words text-sm font-medium text-ink">{queue.title}</p>
+                <p className={cn('mt-1 font-display text-2xl font-semibold tabular-nums sm:text-3xl', isEmpty ? 'text-muted' : 'text-ink')}>
+                  {queue.load.isPending || queue.load.isError ? '—' : (queue.displayValue ?? totalCount.toLocaleString('en-UG'))}
                 </p>
-                <p className="mt-0.5 text-sm text-soft">{queue.context}</p>
+                <p className="mt-0.5 text-xs text-soft sm:text-sm">{queue.context}</p>
               </div>
             </div>
             <ArrowUpRight className="h-4 w-4 shrink-0 text-muted group-hover:text-emerald" aria-hidden="true" />

@@ -12,6 +12,8 @@ const mockUseServiceRequests = vi.fn()
 const mockUseServiceUrgentFlags = vi.fn()
 const mockUseMyAssignedRequests = vi.fn()
 const mockUseServiceActivityWindow = vi.fn()
+const mockUseServiceMotorbikes = vi.fn()
+const mockUseServiceMotorbikeRequests = vi.fn()
 const mockReadMyRouterFloat = vi.fn()
 const mockReadRouterFloatOverview = vi.fn()
 const mockPayrollList = vi.fn()
@@ -117,7 +119,8 @@ vi.mock('@/modules/field-services/api/services', async () => {
     useServiceMonitorSnapshot: (...args: unknown[]) => mockUseServiceMonitorSnapshot(...args) as unknown,
     useServiceRequests: (...args: unknown[]) => mockUseServiceRequests(...args) as unknown,
     useServiceUrgentFlags: (...args: unknown[]) => mockUseServiceUrgentFlags(...args) as unknown,
-    useServiceMotorbikes: () => ({ data: [] }),
+    useServiceMotorbikes: (...args: unknown[]) => mockUseServiceMotorbikes(...args) as unknown,
+    useServiceMotorbikeRequests: (...args: unknown[]) => mockUseServiceMotorbikeRequests(...args) as unknown,
     useMyAssignedRequests: (...args: unknown[]) => mockUseMyAssignedRequests(...args) as unknown,
     useServiceActivityWindow: (...args: unknown[]) => mockUseServiceActivityWindow(...args) as unknown,
   }
@@ -155,6 +158,8 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
     mockPayrollList.mockResolvedValue([])
     mockReimbursementsList.mockResolvedValue({ linked: true, summary: null, items: [] })
     mockReadCashAdvances.mockResolvedValue([])
+    mockUseServiceMotorbikes.mockReturnValue({ data: [], isPending: false, isError: false, refetch: vi.fn() })
+    mockUseServiceMotorbikeRequests.mockReturnValue({ data: [], isPending: false, isError: false, refetch: vi.fn() })
     mockStockRequestsList.mockResolvedValue([])
     mockFieldStockRead.mockResolvedValue({ catalog: [], requests: [], router_allowance: 5 })
     mockUseAttendanceSetupOverview.mockReturnValue({
@@ -754,7 +759,7 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
     expect(await screen.findByRole('link', { name: /Endorse Nakawa Tower/i })).toBeInTheDocument()
   })
 
-  it('renders live floor pulse, last 7 days, and singular router copy on the MD dashboard', async () => {
+  it('renders 4 compact top cards, yesterday-first pulse, Site Build, Fleet, and top weekly spend on the MD dashboard', async () => {
     mockUseServiceOverviewCounts.mockReturnValue({
       isPending: false,
       isError: false,
@@ -786,10 +791,61 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
       available_routers: [{ id: 'r1' }],
       active_float: [],
     })
+    mockUseServiceMotorbikes.mockReturnValue({
+      data: [
+        { id: 'b1', number_plate: 'UFL 204B', holder_profile_id: 'tech-1', condition: 'good' },
+        { id: 'b2', number_plate: 'UFK 715A', holder_profile_id: null, condition: 'good' },
+        { id: 'b3', number_plate: 'UFM 604K', holder_profile_id: null, condition: 'out_of_service' },
+      ],
+      isPending: false,
+      isError: false,
+      refetch: vi.fn(),
+    })
+    mockReadCashAdvances.mockResolvedValue([
+      {
+        id: '00000000-0000-4000-8000-000000000701',
+        project_id: '00000000-0000-4000-8000-000000000801',
+        user_id: '00000000-0000-4000-8000-000000000901',
+        entered_by: '00000000-0000-4000-8000-000000000901',
+        purpose: 'Tower foundation',
+        status: 'disbursed',
+        requested_at: new Date().toISOString(),
+        disbursed_at: new Date().toISOString(),
+        amount_requested: 1200000,
+        amount_disbursed: 1200000,
+        projects: { name: 'Nansana Tower' },
+      },
+    ])
+    mockSupabaseFrom.mockImplementation((table: string) => {
+      const makeChain = (res: unknown) => {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          neq: () => chain,
+          not: () => chain,
+          in: () => chain,
+          lt: () => chain,
+          gte: () => chain,
+          lte: () => chain,
+          is: () => chain,
+          order: () => chain,
+          limit: () => chain,
+          range: () => chain,
+          abortSignal: () => chain,
+          maybeSingle: () => Promise.resolve({ data: null, error: null }),
+          then: (resolve: (value: unknown) => unknown) => Promise.resolve(res).then(resolve),
+        }
+        return chain
+      }
+      if (table === 'projects') {
+        return makeChain({ data: [{ id: 'p-1', name: 'Nansana Tower' }], count: 1, error: null })
+      }
+      return makeChain({ data: [], count: 0, error: null })
+    })
     mockUseAuth.mockReturnValue(
       makeAuth(
         'managing_director',
-        ['service_requests.read', 'service_requests.monitor', 'projects.read_all', 'daily_updates.read_all', 'inventory.read', 'router_float.read'],
+        ['service_requests.read', 'service_requests.monitor', 'projects.read_all', 'daily_updates.read_all', 'inventory.read', 'router_float.read', 'cash_advances.view_all'],
         'Joel Akello',
       ),
     )
@@ -799,11 +855,21 @@ describe('Fixed Internet Dashboards & Activity Summary', () => {
     const queuesSection = screen.getByRole('region', { name: 'Work queues' })
     const pulseHeading = screen.getByRole('heading', { name: 'Operational pulse' })
     expect(queuesSection.compareDocumentPosition(pulseHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.getByText('On the floor now')).toBeInTheDocument()
+    expect(queuesSection).toHaveTextContent('Overdue tickets')
+    expect(queuesSection).toHaveTextContent('Missing updates')
+    expect(queuesSection).toHaveTextContent('Past target')
+    expect(queuesSection).toHaveTextContent('Motorbikes ready')
+    expect(queuesSection).not.toHaveTextContent('Faulty routers to return')
+    expect(screen.getByText('Pending now')).toBeInTheDocument()
     expect(screen.getByText('Yesterday · 25 Nov')).toBeInTheDocument()
     expect(screen.getByText(/Last 7 days \(20 Nov – 26 Nov\):/i)).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: 'Site Build' })).toHaveTextContent('Nansana Tower')
+    })
+    expect(await screen.findByText(/Top spend \(7d\):/i)).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: '1 / 3' })).toHaveAttribute('href', '/inventory/motorbikes')
     expect(await screen.findByRole('link', { name: '1 / 1' })).toHaveAttribute('href', '/inventory/equipment')
-    expect(await screen.findByText(/1 CPE router in warehouse · 0 in technician float/i)).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: '1 HQ · 0 field' })).toHaveAttribute('href', '/inventory/router-float')
   })
 
   it('shows latest recorded attendance day on HR dashboard when live clock-ins are paused', async () => {
