@@ -64,3 +64,22 @@ export const motorbikeSchema = motorbikeDetailsSchema.extend({
 export const motorbikeListSchema = motorbikeSchema.array()
 export type Motorbike = z.infer<typeof motorbikeSchema>
 export type MotorbikeDetails = z.infer<typeof motorbikeDetailsSchema>
+
+export const motorbikeRequestSchema = z.object({
+  id: z.string().uuid(),
+  technician_id: z.string().uuid(),
+  technician_name: z.string(),
+  note: z.string().nullable(),
+  status: z.enum(['requested', 'fulfilled', 'declined', 'cancelled']),
+  requested_at: z.string(),
+  resolved_at: z.string().nullable(),
+  resolved_by_name: z.string().nullable(),
+  decision_note: z.string().nullable(),
+  bike_id: z.string().uuid().nullable(),
+  bike_plate: z.string().nullable(),
+  handover_id: z.string().uuid().nullable(),
+})
+
+export const motorbikeRequestListSchema = motorbikeRequestSchema.array()
+export type MotorbikeRequest = z.infer<typeof motorbikeRequestSchema>
+

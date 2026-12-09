@@ -170,7 +170,7 @@ describe('Navigation Config & Permissions Gating', () => {
   it('places the MD’s complete Inventory menu under Inventory with the overview first', () => {
     const nav = getPermittedNav(['inventory.read', 'inventory.read_all', 'router_float.read'], ['managing_director'])
     expect(nav.find(({ section }) => section === 'Inventory')?.items.map(({ path }) => path)).toEqual([
-      '/inventory', '/inventory/consumables', '/inventory/equipment', '/inventory/requests',
+      '/inventory', '/inventory/motorbikes', '/inventory/consumables', '/inventory/equipment', '/inventory/requests',
       '/inventory/receiving', '/inventory/ledger', '/inventory/router-float',
     ])
     expect(nav.find(({ section }) => section === 'Custody')?.items.map(({ path }) => path)).toEqual([
@@ -192,13 +192,13 @@ describe('Navigation Config & Permissions Gating', () => {
       ['service_requests.intake', 'service_requests.read', 'service_requests.report_provider'],
       ['service_desk'],
     )
-    expect(deskNav.map((n) => n.section)).toEqual(['Home', 'Service Ops', 'My Self-Service'])
+    expect(deskNav.map((n) => n.section)).toEqual(['Home', 'Service Ops', 'Inventory', 'My Self-Service'])
     expect(deskNav[1].items.map((i) => i.path).slice(0, 2)).toEqual([
       '/services/intake',
       '/services/dispatch',
     ])
-    expect(deskNav[1].items.map((i) => i.path)).toContain('/services/motorbikes')
-    expect(deskNav[2].defaultCollapsed).toBe(true)
+    expect(deskNav[2].items.map((i) => i.path)).toContain('/inventory/motorbikes')
+    expect(deskNav[3].defaultCollapsed).toBe(true)
 
     const coordNav = getPermittedNav(
       [
@@ -216,19 +216,20 @@ describe('Navigation Config & Permissions Gating', () => {
       '/services/monitor',
       '/services/intake',
     ])
+    expect(coordNav[2].items.map((i) => i.path)).toContain('/inventory/motorbikes')
     expect(coordNav[3].defaultCollapsed).toBe(true)
 
     const techNav = getPermittedNav(
       ['service_visits.read_assigned', 'service_visits.work_assigned'],
       ['service_technician'],
     )
-    expect(techNav.map((n) => n.section)).toEqual(['Home', 'Service Ops', 'My Self-Service'])
+    expect(techNav.map((n) => n.section)).toEqual(['Home', 'Service Ops', 'Inventory', 'My Self-Service'])
     expect(techNav[1].items.map((i) => i.path)).toEqual([
       '/services/my-jobs',
-      '/services/motorbikes',
       '/services',
     ])
-    expect(techNav[2].defaultCollapsed).toBe(true)
+    expect(techNav[2].items.map((i) => i.path)).toEqual(['/inventory/motorbikes'])
+    expect(techNav[3].defaultCollapsed).toBe(true)
 
     const adminNav = getPermittedNav(
       ['users.read', 'company.manage', 'audit.read', 'employees.read', 'projects.read_all'],

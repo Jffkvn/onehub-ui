@@ -783,7 +783,7 @@ export function ServiceTechnicianDashboard({
           )}
 
           {hasBikeToAccept && (
-            <Link to="/services/motorbikes" className="flex min-h-11 items-center gap-2.5 rounded-xl border border-amber/50 bg-amber-tint/20 px-4 py-2 text-sm font-medium text-ink">
+            <Link to="/inventory/motorbikes" className="flex min-h-11 items-center gap-2.5 rounded-xl border border-amber/50 bg-amber-tint/20 px-4 py-2 text-sm font-medium text-ink">
               <Bike className="h-4 w-4 shrink-0" aria-hidden="true" />
               Confirm bike handover
             </Link>

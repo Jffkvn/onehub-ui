@@ -382,10 +382,10 @@ export const NAV_ITEMS: NavItem[] = [
   {
     key: 'service-motorbikes',
     label: 'Motorbikes',
-    path: '/services/motorbikes',
+    path: '/inventory/motorbikes',
     icon: Bike,
-    section: 'Service Ops',
-    anyOf: ['service_requests.read', 'service_visits.work_assigned'],
+    section: 'Inventory',
+    anyOf: ['inventory.issue', 'inventory.read', 'service_requests.read', 'service_visits.work_assigned'],
     disallowMonitorOnly: true,
   },
   {
@@ -642,6 +642,7 @@ function orderSectionItems(section: NavSection, items: NavItem[], primaryRole?: 
       'equipment',
       'ledger',
       'router-float',
+      'service-motorbikes',
       'bulk',
       'warehouse-settings',
     ])

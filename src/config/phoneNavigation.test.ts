@@ -16,7 +16,7 @@ describe('phoneNavigation', () => {
     ])
 
     const workTools = getPhoneWorkTools(perms, ['service_technician'])
-    expect(workTools.map(({ path }) => path)).toContain('/services/motorbikes')
+    expect(workTools.map(({ path }) => path)).toContain('/inventory/motorbikes')
     expect(workTools.map(({ path }) => path)).not.toContain('/my/assets')
     expect(workTools.map(({ path }) => path)).not.toContain('/services/my-float')
     expect(workTools.some((item) => item.path === '/services/my-jobs')).toBe(false)

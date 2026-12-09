@@ -88,7 +88,7 @@ describe('ProfilePage', () => {
     expect(screen.getByText('Service Technician')).toBeInTheDocument()
     const tools = screen.getByRole('region', { name: 'Field & work tools' })
     expect(tools).toContainElement(screen.getByRole('link', { name: 'Bike' }))
-    expect(screen.getByRole('link', { name: 'Bike' })).toHaveAttribute('href', '/services/motorbikes')
+    expect(screen.getByRole('link', { name: 'Bike' })).toHaveAttribute('href', '/inventory/motorbikes')
     const hr = screen.getByText('My HR').closest('details')
     expect(hr).toContainElement(screen.getByText('Employee details & HR record'))
     expect(screen.getByText('Employee details & HR record')).toHaveAttribute('href', '/my/profile')

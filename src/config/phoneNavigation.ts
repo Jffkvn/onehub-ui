@@ -73,12 +73,12 @@ const ROLE_PHONE_MIDDLE_TABS: Partial<Record<UserRole, PhoneTabCandidate[]>> = {
   ],
   service_coordinator: [
     { key: 'dispatch', navKey: 'service-dispatch', label: 'Dispatch', path: '/services/dispatch', icon: Send },
-    { key: 'bike', navKey: 'service-motorbikes', label: 'Bike', path: '/services/motorbikes', icon: Bike },
+    { key: 'bike', navKey: 'service-motorbikes', label: 'Bike', path: '/inventory/motorbikes', icon: Bike },
     { key: 'attendance', navKey: 'my-attendance', label: 'Attendance', path: '/my/attendance', icon: Clock },
   ],
   service_dispatch_backup: [
     { key: 'dispatch', navKey: 'service-dispatch', label: 'Dispatch', path: '/services/dispatch', icon: Send },
-    { key: 'bike', navKey: 'service-motorbikes', label: 'Bike', path: '/services/motorbikes', icon: Bike },
+    { key: 'bike', navKey: 'service-motorbikes', label: 'Bike', path: '/inventory/motorbikes', icon: Bike },
     { key: 'attendance', navKey: 'my-attendance', label: 'Attendance', path: '/my/attendance', icon: Clock },
   ],
   coordinator: [
@@ -231,6 +231,7 @@ const DETAIL_TITLES: Array<{ test: (path: string) => boolean; title: string; par
   { test: (p) => p.startsWith('/finance/payroll/'), title: 'Payroll Run', parentPaths: ['/finance/payroll'] },
   { test: (p) => p.startsWith('/inventory/requests/'), title: 'Stock Request', parentPaths: ['/inventory/requests'] },
   { test: (p) => p.startsWith('/inventory/router-float'), title: 'Router Float', parentPaths: ['/inventory/router-float', '/inventory'] },
+  { test: (p) => p.startsWith('/inventory/motorbikes') || p.startsWith('/services/motorbikes'), title: 'Motorbikes', parentPaths: ['/inventory', '/profile'] },
   { test: (p) => p.startsWith('/inventory'), title: 'Inventory', parentPaths: ['/inventory'] },
   { test: (p) => p.startsWith('/system/settings'), title: 'Company Settings', parentPaths: ['/system/settings', '/profile'] },
 ]

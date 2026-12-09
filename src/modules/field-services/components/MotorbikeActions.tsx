@@ -12,7 +12,7 @@ type MotorbikeDialogAction = MotorbikeAction | 'return'
 
 const labels = {
   offer: { title: 'Hand over motorbike', submit: 'Send handover', saved: 'Handover sent for confirmation' },
-  return: { title: 'Return to pool', submit: 'Request return', saved: 'Return sent to dispatch for confirmation' },
+  return: { title: 'Return to pool', submit: 'Request return', saved: 'Return sent to Warehouse for confirmation' },
   accept: { title: 'Accept motorbike', submit: 'Confirm receipt', saved: 'Receipt confirmed' },
   decline: { title: 'Decline handover', submit: 'Decline handover', saved: 'Handover declined' },
   cancel: { title: 'Cancel handover', submit: 'Cancel handover', saved: 'Handover cancelled' },
@@ -24,13 +24,20 @@ const damagePhotoAngle = ['damage'] as const
 const conditionLabels = { unassessed: 'Not checked', good: 'Good', needs_attention: 'Needs attention', out_of_service: 'Out of service' }
 const kitLabels = { keys: 'Keys', helmet: 'Helmet', lock: 'Lock', carrier: 'Carrier (if fitted)' }
 
-function MotorbikeActionDialog({
-  bike, action, actor, onClose,
-}: { bike: Motorbike; action: MotorbikeDialogAction; actor: string; onClose: () => void }) {
+export function MotorbikeActionDialog({
+  bike, action, actor, lockedRecipient, fulfillRequestId, onClose,
+}: {
+  bike: Motorbike
+  action: MotorbikeDialogAction
+  actor: string
+  lockedRecipient?: { id: string; name: string }
+  fulfillRequestId?: string
+  onClose: () => void
+}) {
   const id = useId()
   const { toast } = useToast()
   const mutate = useServiceMotorbikeAction()
-  const recipients = useMotorbikeRecipients(action === 'offer')
+  const recipients = useMotorbikeRecipients(action === 'offer' && !lockedRecipient)
   const evidence = useMotorbikeEvidence()
   const [parking, setParking] = useState(bike.parking === 'overnight' ? 'overnight' : 'workplace')
   const [reading, setReading] = useState('')
@@ -59,7 +66,12 @@ function MotorbikeActionDialog({
     setBusy(true)
     try {
       let details: Record<string, unknown> = {}
-      if (action === 'offer') details = { to_profile_id: value('recipient') }
+      if (action === 'offer') {
+        details = {
+          to_profile_id: lockedRecipient ? lockedRecipient.id : value('recipient'),
+          ...(fulfillRequestId ? { request_id: fulfillRequestId } : {}),
+        }
+      }
       if (action === 'park') details = { parking, parking_site: value('site') || null }
       if (action === 'cancel' || action === 'decline' || action === 'accept') {
         if (!incoming) throw new Error('This handover is no longer pending.')
@@ -118,14 +130,19 @@ function MotorbikeActionDialog({
         <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Close</Button>
         <Button type="submit" form={id} loading={busy}
           disabled={Boolean(captureAction && !captureReady || action === 'accept' && damage && !photos.length ||
-            action === 'offer' && !recipients.data?.some((p) => p.id !== actor && p.id !== bike.holder_profile_id))}>
+            action === 'offer' && !lockedRecipient && !recipients.data?.some((p) => p.id !== actor && p.id !== bike.holder_profile_id))}>
           {copy.submit}
         </Button>
       </>}
     >
       <form id={id} onSubmit={(event) => void submit(event)}>
         <fieldset disabled={busy} className="min-w-0 space-y-3">
-          {action === 'offer' && <>
+          {action === 'offer' && (lockedRecipient ? (
+            <div className="rounded-md border border-line bg-canvas p-3 text-sm">
+              <p className="text-xs font-medium text-soft">Requested by</p>
+              <p className="font-semibold text-ink">{lockedRecipient.name}</p>
+            </div>
+          ) : <>
             <FormGroup label="Recipient" htmlFor={`${id}-recipient`} required>
               <select id={`${id}-recipient`} name="recipient" required defaultValue="" className={selectClass}>
                 <option value="">{recipients.isLoading ? 'Loading technicians…' : 'Choose technician'}</option>
@@ -135,8 +152,8 @@ function MotorbikeActionDialog({
               </select>
             </FormGroup>
             {recipients.isError && <Button type="button" variant="outline" onClick={() => void recipients.refetch()}>Retry technician list</Button>}
-          </>}
-          {action === 'return' && <p className="text-sm text-soft">Dispatch will confirm when they receive the bike and keys.</p>}
+          </>)}
+          {action === 'return' && <p className="text-sm text-soft">Warehouse will confirm when they receive the bike and keys.</p>}
           {action === 'cancel' && <p className="text-sm text-soft">Withdraw this pending handover.</p>}
           {action === 'decline' && <p className="text-sm text-soft">Decline receipt and leave the bike with its current holder.</p>}
           {action === 'park' && (
@@ -244,16 +261,16 @@ function ConditionPhotos({ capture }: { capture: MotorbikeCapture }) {
   )
 }
 
-export function MotorbikeActions({ bike, actor, canDispatch, canWork }: {
-  bike: Motorbike; actor: string | null; canDispatch: boolean; canWork: boolean
+export function MotorbikeActions({ bike, actor, canManage, canWork }: {
+  bike: Motorbike; actor: string | null; canManage: boolean; canWork: boolean
 }) {
   const [action, setAction] = useState<MotorbikeDialogAction | null>(null)
   const { toast } = useToast()
   const evidence = useMotorbikeEvidence()
   const pending = bike.pending_handover
   const holder = canWork && Boolean(actor && bike.holder_profile_id === actor)
-  const canRespond = Boolean(actor && (pending?.to_profile_id === actor && canWork || pending?.to_profile_id === null && canDispatch))
-  const canCancel = canDispatch || Boolean(canWork && actor && pending && (pending.requested_by === actor || pending.from_profile_id === actor))
+  const canRespond = Boolean(actor && (pending?.to_profile_id === actor && canWork || pending?.to_profile_id === null && canManage))
+  const canCancel = canManage || Boolean(canWork && actor && pending && (pending.requested_by === actor || pending.from_profile_id === actor))
   const hasHolder = Boolean(bike.holder_profile_id)
 
   return (
@@ -261,7 +278,7 @@ export function MotorbikeActions({ bike, actor, canDispatch, canWork }: {
       {pending && (
         <div className="rounded-md border border-line bg-canvas p-3 text-sm">
           <p className="font-medium text-ink">
-            {pending.to_name ? `Awaiting confirmation from ${pending.to_name}` : 'Return awaiting dispatch confirmation'}
+            {pending.to_name ? `Awaiting confirmation from ${pending.to_name}` : 'Return awaiting Warehouse confirmation'}
           </p>
           {pending.condition_capture && <ConditionPhotos capture={pending.condition_capture} />}
           {(canRespond || canCancel) && <div className="mt-2 flex flex-wrap gap-2">
@@ -274,10 +291,10 @@ export function MotorbikeActions({ bike, actor, canDispatch, canWork }: {
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        {(holder || canDispatch) && !pending && bike.condition !== 'out_of_service' && (
+        {(holder || canManage) && !pending && bike.condition !== 'out_of_service' && (
           <Button size="sm" variant="outline" aria-label={`Hand over ${bike.number_plate}`} onClick={() => setAction('offer')}>Hand over</Button>
         )}
-        {(holder || canDispatch) && hasHolder && <>
+        {(holder || canManage) && hasHolder && <>
           <Button size="sm" variant="outline" onClick={() => setAction('park')}>Record parking</Button>
           {!pending && <Button size="sm" variant="outline" onClick={() => setAction('return')}>Return to pool</Button>}
         </>}

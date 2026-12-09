@@ -9,11 +9,23 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { StatusPill } from '@/components/ui/StatusPill'
 import { useToast } from '@/components/ui/Toast'
 import { useAuth, useHasPermission } from '@/modules/auth/AuthProvider'
-import { useDispatchCandidates, useSaveServiceMotorbike, useServiceMotorbikes } from '../api/services'
-import { MotorbikeActions } from '../components/MotorbikeActions'
+import {
+  useMotorbikeRecipients,
+  useRequestMotorbike,
+  useResolveMotorbikeRequest,
+  useSaveServiceMotorbike,
+  useServiceMotorbikeRequests,
+  useServiceMotorbikes,
+} from '../api/services'
+import { MotorbikeActionDialog, MotorbikeActions } from '../components/MotorbikeActions'
 import { PendingServiceOperationsBanner } from '../components/ServiceBadges'
 import { extractErrorMessage } from '../lib/pendingOperations'
-import { motorbikeConditionSchema, motorbikeParkingSchema, type Motorbike } from '../schemas/motorbikes'
+import {
+  motorbikeConditionSchema,
+  motorbikeParkingSchema,
+  type Motorbike,
+  type MotorbikeRequest,
+} from '../schemas/motorbikes'
 
 const parkingLabels = {
   unconfirmed: 'Parking unconfirmed',
@@ -37,15 +49,21 @@ const availabilityLabels = {
   check_location: { label: 'Check location', tone: 'warning' },
 } as const
 
+const displayDate = new Intl.DateTimeFormat('en-GB', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'Africa/Kampala',
+})
+
 const selectClasses = 'h-11 w-full rounded-md border border-line bg-surface px-3 text-base text-ink focus-visible:outline-2 focus-visible:outline-emerald sm:text-sm'
 
 function MotorbikeForm({ bike, onClose }: { bike: Motorbike | null; onClose: () => void }) {
   const formId = useId()
   const { toast } = useToast()
   const save = useSaveServiceMotorbike()
-  const candidates = useDispatchCandidates(!bike)
-  const technicians = candidates.data?.filter((person) => person.role_keys?.includes('service_technician')) ?? []
-  const [parking, setParking] = useState(bike?.parking ?? 'unconfirmed')
+  const recipients = useMotorbikeRecipients(!bike)
+  const technicians = recipients.data ?? []
+  const [parking, setParking] = useState(bike?.parking ?? 'workplace')
   const [error, setError] = useState('')
   const [dirty, setDirty] = useState(false)
 
@@ -105,12 +123,12 @@ function MotorbikeForm({ bike, onClose }: { bike: Motorbike | null; onClose: () 
           {!bike && <>
           <FormGroup label="Current holder" htmlFor={`${formId}-holder`}>
             <select id={`${formId}-holder`} name="holder" className={selectClasses} defaultValue="">
-              <option value="">Unassigned</option>
-              {technicians.map((p) => <option key={p.profile_id} value={p.profile_id}>{p.display_name}{p.employee_number ? ` · ${p.employee_number}` : ''}</option>)}
+              <option value="">Unassigned (Warehouse pool)</option>
+              {technicians.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
-            {candidates.isLoading && <p className="text-xs text-soft">Loading technicians…</p>}
-            {candidates.isError && (
-              <Button type="button" size="sm" variant="outline" onClick={() => void candidates.refetch()}>Retry technician list</Button>
+            {recipients.isLoading && <p className="text-xs text-soft">Loading technicians…</p>}
+            {recipients.isError && (
+              <Button type="button" size="sm" variant="outline" onClick={() => void recipients.refetch()}>Retry technician list</Button>
             )}
           </FormGroup>
           <FormGroup label="Parking" htmlFor={`${formId}-parking`}>
@@ -139,31 +157,294 @@ function MotorbikeForm({ bike, onClose }: { bike: Motorbike | null; onClose: () 
   )
 }
 
+function RequestMotorbikeDialog({ onClose }: { onClose: () => void }) {
+  const id = useId()
+  const { toast } = useToast()
+  const requestBike = useRequestMotorbike()
+  const [note, setNote] = useState('')
+  const [error, setError] = useState('')
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    try {
+      await requestBike.mutateAsync({ note: note.trim() || null })
+      toast('Motorbike request sent to Warehouse', { tone: 'success' })
+      onClose()
+    } catch (cause) {
+      setError(extractErrorMessage(cause))
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      title="Request a motorbike"
+      description="Warehouse will assign an available bike and send it for your confirmation."
+      onOpenChange={(open) => { if (!open && !requestBike.isPending) onClose() }}
+      footer={<>
+        {error && <FieldError className="w-full" error={error} />}
+        <Button type="button" variant="outline" disabled={requestBike.isPending} onClick={onClose}>Cancel</Button>
+        <Button form={id} type="submit" loading={requestBike.isPending}>Submit request</Button>
+      </>}
+    >
+      <form id={id} className="space-y-3" onSubmit={(event) => void submit(event)}>
+        <FormGroup label="Note for Warehouse (optional)" htmlFor={`${id}-note`}>
+          <Textarea
+            id={`${id}-note`}
+            rows={3}
+            maxLength={500}
+            value={note}
+            placeholder="e.g. Fixed Internet installations in Kololo"
+            onChange={(event) => setNote(event.target.value)}
+            className="text-base sm:text-sm"
+          />
+        </FormGroup>
+      </form>
+    </Dialog>
+  )
+}
+
+function DeclineRequestDialog({ req, onClose }: { req: MotorbikeRequest; onClose: () => void }) {
+  const id = useId()
+  const { toast } = useToast()
+  const resolve = useResolveMotorbikeRequest()
+  const [note, setNote] = useState('')
+  const [error, setError] = useState('')
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    try {
+      await resolve.mutateAsync({ requestId: req.id, action: 'decline', note: note.trim() || null })
+      toast('Motorbike request declined', { tone: 'success' })
+      onClose()
+    } catch (cause) {
+      setError(extractErrorMessage(cause))
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      title={`Decline ${req.technician_name}'s request`}
+      description="Optionally share a short reason with the technician."
+      onOpenChange={(open) => { if (!open && !resolve.isPending) onClose() }}
+      footer={<>
+        {error && <FieldError className="w-full" error={error} />}
+        <Button type="button" variant="outline" disabled={resolve.isPending} onClick={onClose}>Cancel</Button>
+        <Button form={id} type="submit" loading={resolve.isPending}>Decline request</Button>
+      </>}
+    >
+      <form id={id} className="space-y-3" onSubmit={(event) => void submit(event)}>
+        <FormGroup label="Reason (optional)" htmlFor={`${id}-reason`}>
+          <Textarea
+            id={`${id}-reason`}
+            rows={2}
+            maxLength={500}
+            value={note}
+            placeholder="e.g. No bikes currently available in pool"
+            onChange={(event) => setNote(event.target.value)}
+            className="text-base sm:text-sm"
+          />
+        </FormGroup>
+      </form>
+    </Dialog>
+  )
+}
+
+function PickBikeForRequestDialog({
+  req,
+  poolBikes,
+  onSelect,
+  onRegisterNew,
+  onClose,
+}: {
+  req: MotorbikeRequest
+  poolBikes: Motorbike[]
+  onSelect: (bike: Motorbike) => void
+  onRegisterNew: () => void
+  onClose: () => void
+}) {
+  const id = useId()
+  const [selectedId, setSelectedId] = useState(poolBikes[0]?.id ?? '')
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const match = poolBikes.find((b) => b.id === selectedId)
+    if (match) onSelect(match)
+  }
+
+  return (
+    <Dialog
+      open
+      title={`Assign motorbike to ${req.technician_name}`}
+      description="Choose an available Warehouse pool motorbike to inspect and hand over."
+      onOpenChange={(open) => { if (!open) onClose() }}
+      footer={<>
+        <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+        {poolBikes.length === 0 ? (
+          <Button type="button" onClick={() => { onClose(); onRegisterNew() }}>Add motorbike</Button>
+        ) : (
+          <Button form={id} type="submit" disabled={!selectedId}>Continue to handover</Button>
+        )}
+      </>}
+    >
+      {poolBikes.length === 0 ? (
+        <p className="text-sm text-soft">
+          No unassigned operational motorbikes are currently in the Warehouse pool. Register a motorbike first or wait for a return.
+        </p>
+      ) : (
+        <form id={id} className="space-y-3" onSubmit={submit}>
+          <FormGroup label="Available pool motorbike" htmlFor={`${id}-bike`} required>
+            <select
+              id={`${id}-bike`}
+              value={selectedId}
+              onChange={(event) => setSelectedId(event.target.value)}
+              className={selectClasses}
+            >
+              {poolBikes.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.number_plate}{b.make_model ? ` · ${b.make_model}` : ''}{b.parking_site ? ` (${b.parking_site})` : ''}
+                </option>
+              ))}
+            </select>
+          </FormGroup>
+        </form>
+      )}
+    </Dialog>
+  )
+}
+
 export function ServiceMotorbikesPage() {
-  const canManage = useHasPermission('service_requests.dispatch')
-  const canReadAll = useHasPermission('service_requests.read')
+  const canManage = useHasPermission('inventory.issue')
+  const canReadAll = useHasPermission('inventory.issue')
+    || useHasPermission('inventory.read')
+    || useHasPermission('service_requests.read')
   const canWork = useHasPermission('service_visits.work_assigned')
   const auth = useAuth()
   const actor = auth.access?.profile?.id ?? auth.session?.userId ?? null
+  const { toast } = useToast()
   const register = useServiceMotorbikes()
+  const requestsQuery = useServiceMotorbikeRequests(canReadAll || canWork)
+  const resolveRequest = useResolveMotorbikeRequest()
+
   const [editing, setEditing] = useState<Motorbike | null>()
+  const [requestOpen, setRequestOpen] = useState(false)
+  const [declining, setDeclining] = useState<MotorbikeRequest | null>(null)
+  const [pickingFor, setPickingFor] = useState<MotorbikeRequest | null>(null)
+  const [fulfillingHandover, setFulfillingHandover] = useState<{ req: MotorbikeRequest; bike: Motorbike } | null>(null)
+
   const bikes = register.data ?? []
+  const requests = requestsQuery.data ?? []
+  const openRequests = requests.filter((r) => r.status === 'requested')
+  const myOpenRequest = actor ? requests.find((r) => r.technician_id === actor && r.status === 'requested') : undefined
+  const myLastRequest = actor ? requests.find((r) => r.technician_id === actor && r.status !== 'requested') : undefined
+  const holdsBike = Boolean(actor && bikes.some((b) => b.holder_profile_id === actor))
+  const hasIncomingHandover = Boolean(actor && bikes.some((b) => b.pending_handover?.to_profile_id === actor))
+  const canRequestBike = Boolean(canWork && !canManage && actor && !holdsBike && !hasIncomingHandover && !myOpenRequest)
+  const poolBikes = bikes.filter((b) => !b.holder_profile_id && !b.pending_handover && b.condition !== 'out_of_service')
+
+  async function cancelMyRequest(req: MotorbikeRequest) {
+    try {
+      await resolveRequest.mutateAsync({ requestId: req.id, action: 'cancel' })
+      toast('Motorbike request cancelled', { tone: 'success' })
+    } catch (cause) {
+      toast(extractErrorMessage(cause), { tone: 'danger' })
+    }
+  }
 
   return (
     <div className="space-y-5">
-      <PageHeader eyebrow="Fixed Internet" title={canReadAll ? "Motorbikes" : "My Motorbikes"} actions={canManage && (
-        <Button leftIcon={<Plus className="h-4 w-4" />} className="min-h-11" onClick={() => setEditing(null)}>
-          Add motorbike
-        </Button>
-      )} />
+      <PageHeader
+        eyebrow="Warehouse"
+        title={canReadAll ? 'Motorbikes' : 'My Motorbike'}
+        actions={<>
+          {canManage && (
+            <Button leftIcon={<Plus className="h-4 w-4" />} className="min-h-11" onClick={() => setEditing(null)}>
+              Add motorbike
+            </Button>
+          )}
+          {canRequestBike && (
+            <Button leftIcon={<Plus className="h-4 w-4" />} className="min-h-11" onClick={() => setRequestOpen(true)}>
+              Request motorbike
+            </Button>
+          )}
+        </>}
+      />
       <PendingServiceOperationsBanner intentPrefix="motorbike:" />
+
+      {myOpenRequest && (
+        <section aria-label="My motorbike request" className="rounded-lg border border-line bg-surface p-4 shadow-xs sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-base font-bold text-ink">Motorbike request</h2>
+                <StatusPill tone="warning">Pending Warehouse</StatusPill>
+              </div>
+              <p className="text-xs text-soft">Submitted {displayDate.format(new Date(myOpenRequest.requested_at))}</p>
+              {myOpenRequest.note && <p className="text-sm text-ink">{myOpenRequest.note}</p>}
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              loading={resolveRequest.isPending}
+              onClick={() => void cancelMyRequest(myOpenRequest)}
+            >
+              Cancel request
+            </Button>
+          </div>
+        </section>
+      )}
+
+      {!canReadAll && !holdsBike && !hasIncomingHandover && !myOpenRequest && myLastRequest?.status === 'declined' && (
+        <section className="rounded-lg border border-line bg-canvas p-4 text-sm text-soft">
+          <p className="font-medium text-ink">Previous motorbike request declined</p>
+          {myLastRequest.decision_note && <p className="mt-1">{myLastRequest.decision_note}</p>}
+        </section>
+      )}
+
+      {canReadAll && openRequests.length > 0 && (
+        <section aria-label="Motorbike requests" className="space-y-3 rounded-lg border border-line bg-surface p-4 shadow-xs sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-base font-bold text-ink">Motorbike requests</h2>
+            <StatusPill tone="warning">{openRequests.length} open</StatusPill>
+          </div>
+          <ul className="divide-y divide-line">
+            {openRequests.map((req) => (
+              <li key={req.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1 last:pb-1">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-medium text-ink">{req.technician_name}</p>
+                  <p className="text-xs text-soft">{displayDate.format(new Date(req.requested_at))}</p>
+                  {req.note && <p className="break-words text-sm text-soft">{req.note}</p>}
+                </div>
+                {canManage && (
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" onClick={() => setPickingFor(req)}>Assign & hand over</Button>
+                    <Button size="sm" variant="outline" onClick={() => setDeclining(req)}>Decline</Button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {register.isLoading ? <Skeleton shape="kpi" /> : register.isError ? (
         <EmptyState title="Couldn’t load motorbikes" action={
           <Button variant="outline" onClick={() => void register.refetch()}>Retry</Button>
         } />
       ) : bikes.length === 0 ? (
         <div className="rounded-lg border border-line bg-surface p-6">
-          <EmptyState icon={<Bike className="h-6 w-6" />} title={canReadAll ? "No motorbikes registered" : "No motorbike assigned"} />
+          <EmptyState
+            icon={<Bike className="h-6 w-6" />}
+            title={canReadAll ? 'No motorbikes registered' : 'No motorbike assigned'}
+            description={
+              canReadAll
+                ? 'Register motorbikes in Warehouse so they can be issued to Fixed Internet technicians.'
+                : 'Use Request motorbike above when you need a bike from Warehouse.'
+            }
+          />
         </div>
       ) : (
         <ul className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
@@ -204,7 +485,7 @@ export function ServiceMotorbikesPage() {
                     {bike.condition_note && <dd className="break-words text-sm text-soft">{bike.condition_note}</dd>}
                   </div>
                 </dl>
-                <MotorbikeActions bike={bike} actor={actor} canDispatch={canManage} canWork={canWork} />
+                <MotorbikeActions bike={bike} actor={actor} canManage={canManage} canWork={canWork} />
                 {canManage && (
                   <Button variant="outline" className="min-h-10" leftIcon={<Pencil className="h-4 w-4" />}
                     aria-label={`Edit ${bike.number_plate}`} onClick={() => setEditing(bike)}>Edit</Button>
@@ -214,7 +495,33 @@ export function ServiceMotorbikesPage() {
           })}
         </ul>
       )}
+
       {canManage && editing !== undefined && <MotorbikeForm bike={editing} onClose={() => setEditing(undefined)} />}
+      {requestOpen && <RequestMotorbikeDialog onClose={() => setRequestOpen(false)} />}
+      {declining && <DeclineRequestDialog req={declining} onClose={() => setDeclining(null)} />}
+      {pickingFor && (
+        <PickBikeForRequestDialog
+          req={pickingFor}
+          poolBikes={poolBikes}
+          onRegisterNew={() => setEditing(null)}
+          onSelect={(bike) => {
+            const req = pickingFor
+            setPickingFor(null)
+            setFulfillingHandover({ req, bike })
+          }}
+          onClose={() => setPickingFor(null)}
+        />
+      )}
+      {fulfillingHandover && actor && (
+        <MotorbikeActionDialog
+          bike={fulfillingHandover.bike}
+          action="offer"
+          actor={actor}
+          lockedRecipient={{ id: fulfillingHandover.req.technician_id, name: fulfillingHandover.req.technician_name }}
+          fulfillRequestId={fulfillingHandover.req.id}
+          onClose={() => setFulfillingHandover(null)}
+        />
+      )}
     </div>
   )
 }

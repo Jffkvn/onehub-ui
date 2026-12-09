@@ -25,6 +25,8 @@ export const SERVICE_PENDING_OPS_STORAGE_PREFIX = 'onehub.service.pendingOps.'
 export type PendingServiceOperationType =
   | 'service_save_motorbike'
   | 'service_motorbike_action'
+  | 'service_motorbike_request'
+  | 'service_motorbike_request_resolve'
   | 'service_save_draft'
   | 'service_set_provider_reference'
   | 'service_submit_request'
@@ -64,6 +66,10 @@ export function formatServiceOperationLabel(opType: PendingServiceOperationType)
   switch (opType) {
     case 'service_motorbike_action':
       return 'Save Motorbike Handover or Parking'
+    case 'service_motorbike_request':
+      return 'Submit Motorbike Request'
+    case 'service_motorbike_request_resolve':
+      return 'Update Motorbike Request'
     case 'service_save_motorbike':
       return 'Save Motorbike'
     case 'service_set_provider_reference':

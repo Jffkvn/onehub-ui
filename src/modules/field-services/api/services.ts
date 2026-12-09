@@ -53,7 +53,14 @@ import {
   type ServiceUrgentReasonCode,
   type ServiceUrgentRoutingTarget,
 } from '../schemas/services'
-import { motorbikeListSchema, motorbikeRecipientsSchema, type Motorbike, type MotorbikeDetails } from '../schemas/motorbikes'
+import {
+  motorbikeListSchema,
+  motorbikeRecipientsSchema,
+  motorbikeRequestListSchema,
+  type Motorbike,
+  type MotorbikeDetails,
+  type MotorbikeRequest,
+} from '../schemas/motorbikes'
 import {
   PendingOperationConflictError,
   SERVICE_DEFINITE_MESSAGE_MARKERS,
@@ -724,6 +731,49 @@ export function useServiceMotorbikeAction() {
     operationType: 'service_motorbike_action',
     rpcName: 'rpc_service_motorbike_action',
     payload: { p_bike_id: entry.bikeId, p_action: entry.action, p_details: entry.details },
+  }))
+}
+
+export function useServiceMotorbikeRequests(enabled = true) {
+  const { identityKey, authEpoch, isAuthReady, latestRef } = useIdentityScope()
+
+  return useQuery<MotorbikeRequest[]>({
+    queryKey: ['field-services', 'motorbike-requests', identityKey, authEpoch],
+    refetchInterval: 20_000,
+    enabled: enabled && isAuthReady && Boolean(identityKey),
+    queryFn: async ({ signal }) => {
+      if (!identityKey || !isAuthReady || signal.aborted) {
+        throw new DOMException('Authenticated session is unavailable.', 'AbortError')
+      }
+      const requests = await callServiceReadRpc('rpc_service_list_motorbike_requests', undefined, motorbikeRequestListSchema)
+      const latest = latestRef.current
+      if (signal.aborted || !latest.isAuthReady || latest.identityKey !== identityKey || latest.authEpoch !== authEpoch) {
+        throw new DOMException('Account session changed while loading requests.', 'AbortError')
+      }
+      return requests
+    },
+  })
+}
+
+export function useRequestMotorbike() {
+  return useIntentServiceMutation<{ note?: string | null }>((input) => ({
+    intentKey: 'motorbike:request:new',
+    operationType: 'service_motorbike_request',
+    rpcName: 'rpc_service_request_motorbike',
+    payload: { p_note: input.note ?? null },
+  }))
+}
+
+export function useResolveMotorbikeRequest() {
+  return useIntentServiceMutation<{ requestId: string; action: 'cancel' | 'decline'; note?: string | null }>((input) => ({
+    intentKey: `motorbike:request:${input.requestId}:${input.action}`,
+    operationType: 'service_motorbike_request_resolve',
+    rpcName: 'rpc_service_resolve_motorbike_request',
+    payload: {
+      p_motorbike_request_id: input.requestId,
+      p_action: input.action,
+      p_note: input.note ?? null,
+    },
   }))
 }
 

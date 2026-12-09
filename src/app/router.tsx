@@ -420,7 +420,8 @@ function ProtectedShellLayout() {
           <Route element={<RequirePermission permission="service_requests.read" disallowMonitorOnly />}>
             <Route path="/services/dispatch" element={<ServiceDispatchPage />} />
           </Route>
-          <Route element={<RequirePermission anyOf={['service_requests.read', 'service_visits.work_assigned']} disallowMonitorOnly />}>
+          <Route element={<RequirePermission anyOf={['inventory.issue', 'inventory.read', 'service_requests.read', 'service_visits.work_assigned']} disallowMonitorOnly />}>
+            <Route path="/inventory/motorbikes" element={<ServiceMotorbikesPage />} />
             <Route path="/services/motorbikes" element={<ServiceMotorbikesPage />} />
           </Route>
           <Route element={<RequirePermission permission="service_visits.read_assigned" disallowMonitorOnly />}>
